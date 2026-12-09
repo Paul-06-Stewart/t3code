@@ -18,6 +18,10 @@
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
     },
+    "packages/visual-capture": {
+      // The verify-twenty adapter loads these by path through NODE_OPTIONS and the harness launcher.
+      "entry": ["adapters/verify-twenty/*.mjs"],
+    },
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
       "entry": ["workflow-authoring/fixtures/*.ts"],
@@ -62,6 +66,7 @@
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
+        "scripts/visual-scorecard.ts",
         "src/provider/testFixtures/*.mjs",
         // graphqlgen reads its config.
         "graphql.config.ts",
