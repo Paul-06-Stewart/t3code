@@ -7,6 +7,7 @@ import {
   type HunkId,
   type HunkLink,
   type JourneyDiff,
+  type PrimitiveSurface,
   type StepCapture,
   type StepDiff,
   type VisualBlobRef,
@@ -27,9 +28,17 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as CommitCaptions from "./CommitCaptions.ts";
 import * as EvidenceStore from "./EvidenceStore.ts";
 import {
+  collectChangedElements,
+  finalizeChangedElement,
+  type StateDraft,
+  type StepPair,
+} from "./changedElements.ts";
+import {
   buildIncomparableReason,
   buildStepElementIndex,
+  clipRect,
   compareStepCaptures,
+  cropsEqual,
   cssClassTokens,
   cssTokenKey,
   diffScreens,
@@ -41,10 +50,11 @@ import {
   parsePatch,
   toVisualHunk,
   type ChangeBlock,
+  type ImageSize,
   type Side,
   type StepElementIndex,
 } from "./visualDiffCore.ts";
-import { decodePng, type PngImage } from "./visualPng.ts";
+import { decodePng, pngSize, type PngImage } from "./visualPng.ts";
 
 const isGitObjectSha = Schema.is(GitObjectSha);
 const RESULT_CACHE_LIMIT = 16;
@@ -204,6 +214,74 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const changedElementsFor = Effect.fn("VisualDiffService.changedElements")(function* (input: {
+    readonly evidence: EvidenceStore.EvidenceHandle;
+    readonly blocks: ReadonlyArray<ChangeBlock>;
+    readonly links: ReadonlyArray<HunkLink>;
+    readonly steps: ReadonlyArray<StepPair>;
+    readonly indexOf: (capture: StepCapture) => StepElementIndex | undefined;
+    readonly sizeOf: (ref: VisualBlobRef) => Effect.Effect<ImageSize | undefined>;
+    readonly headSurfaces: ReadonlyArray<PrimitiveSurface>;
+    readonly baseSurfaces: ReadonlyArray<PrimitiveSurface>;
+  }) {
+    const files = new Set(input.blocks.flatMap((block) => [block.file, block.baseFile]));
+    const relevant = (surfaces: ReadonlyArray<PrimitiveSurface>) =>
+      surfaces.filter((surface) => files.has(surface.component.file));
+    const headSurfaces = relevant(input.headSurfaces);
+    const baseSurfaces = relevant(input.baseSurfaces);
+    const sized = new Map<VisualBlobRef, ImageSize | undefined>();
+    const linkedSteps = new Set(
+      input.links.map((link) => `${link.side}:${link.journeyId}/${link.stepId}`),
+    );
+    const refs = new Set<VisualBlobRef>();
+    for (const step of input.steps) {
+      for (const side of ["base", "head"] as const) {
+        const capture = side === "head" ? step.head : step.base;
+        if (capture !== undefined && linkedSteps.has(`${side}:${step.journeyId}/${step.stepId}`))
+          refs.add(capture.screenshot);
+      }
+    }
+    for (const surface of [...headSurfaces, ...baseSurfaces])
+      for (const state of surface.states) refs.add(state.screenshot);
+    for (const ref of refs) sized.set(ref, yield* input.sizeOf(ref));
+
+    const drafts = collectChangedElements({
+      blocks: input.blocks,
+      links: input.links,
+      steps: input.steps,
+      indexOf: input.indexOf,
+      sizeOf: (ref) => sized.get(ref),
+      headSurfaces,
+      baseSurfaces,
+    });
+    const decoded = new Map<VisualBlobRef, PngImage | null>();
+    const image = Effect.fn("VisualDiffService.cropImage")(function* (ref: VisualBlobRef) {
+      if (decoded.has(ref)) return decoded.get(ref) ?? null;
+      const value = yield* decode(input.evidence, ref).pipe(Effect.orElseSucceed(() => null));
+      decoded.set(ref, value);
+      return value;
+    });
+    const same = new Map<StateDraft, boolean>();
+    for (const draft of drafts) {
+      for (const state of draft.states) {
+        if (state.base === null || state.head === null) continue;
+        const [base, head] = [
+          yield* image(state.base.screenshot),
+          yield* image(state.head.screenshot),
+        ];
+        same.set(
+          state,
+          base !== null &&
+            head !== null &&
+            cropsEqual(base, state.base.rect, head, state.head.rect),
+        );
+      }
+    }
+    return drafts.map((draft) =>
+      finalizeChangedElement(draft, (state) => same.get(state) === true),
+    );
+  });
+
   const compute = Effect.fn("VisualDiffService.compute")(function* (
     input: VisualDiffInput,
     evidence: EvidenceStore.EvidenceHandle,
@@ -227,6 +305,29 @@ export const make = Effect.gen(function* () {
         [...headBundle.journeys, ...baseBundle.journeys].map((journey) => journey.journeyId),
       ),
     ];
+    const sizes = new Map<VisualBlobRef, ImageSize | undefined>();
+    const sizeOf = Effect.fn("VisualDiffService.sizeOf")(function* (ref: VisualBlobRef) {
+      if (sizes.has(ref)) return sizes.get(ref);
+      const size = yield* evidence.readBlob(ref).pipe(
+        Effect.map((bytes) => pngSize(bytes) ?? undefined),
+        Effect.orElseSucceed(() => undefined),
+      );
+      sizes.set(ref, size);
+      return size;
+    });
+    const clipLinks = Effect.fn("VisualDiffService.clipLinks")(function* (
+      links: ReadonlyArray<HunkLink>,
+      capture: StepCapture,
+    ) {
+      if (links.length === 0) return links;
+      const size = yield* sizeOf(capture.screenshot);
+      if (size === undefined) return [];
+      return links.flatMap((link) => {
+        const rect = clipRect(link.rect, size);
+        return rect === null ? [] : [{ ...link, rect }];
+      });
+    });
+    const pairs: StepPair[] = [];
     const allLinks: HunkLink[] = [];
     const journeys: JourneyDiff[] = [];
     for (const journeyId of journeyIds) {
@@ -249,9 +350,15 @@ export const make = Effect.gen(function* () {
           ["head", headStep],
         ] as const) {
           const index = capture === undefined ? undefined : indexes.get(capture.elements);
-          if (index === undefined) continue;
-          stepLinks.push(...linkBlocksInStep({ blocks, side, index, locator, cssTokens }));
+          if (capture === undefined || index === undefined) continue;
+          stepLinks.push(
+            ...(yield* clipLinks(
+              linkBlocksInStep({ blocks, side, index, locator, cssTokens }),
+              capture,
+            )),
+          );
         }
+        pairs.push({ ...locator, base: baseStep, head: headStep });
         allLinks.push(...stepLinks);
         const comparison = compareStepCaptures({
           stepId,
@@ -304,6 +411,17 @@ export const make = Effect.gen(function* () {
       ),
     }));
 
+    const elements = yield* changedElementsFor({
+      evidence,
+      blocks,
+      links: allLinks,
+      steps: pairs,
+      indexOf: (capture) => indexes.get(capture.elements),
+      sizeOf,
+      headSurfaces: headBundle.surfaces,
+      baseSurfaces: baseBundle.surfaces,
+    });
+
     return {
       base: input.base,
       head: input.head,
@@ -313,6 +431,7 @@ export const make = Effect.gen(function* () {
       links: allLinks,
       unlinkedHunks: explainUnlinked(blocks, allLinks, renderedFiles),
       surfaces: headBundle.surfaces,
+      elements,
       impacts: [],
     } satisfies VisualDiffResult;
   });

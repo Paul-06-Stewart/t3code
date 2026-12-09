@@ -864,6 +864,51 @@ export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
   return { changedPixels: changed, identical, regions };
 };
 
+export interface ImageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The part of a rect inside the screenshot, in whole pixels; null when nothing of it is on screen. */
+export const clipRect = (rect: VisualRect, size: ImageSize): VisualRect | null => {
+  const left = Math.max(0, Math.floor(rect.x));
+  const top = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(size.width, Math.ceil(rect.x + rect.w));
+  const bottom = Math.min(size.height, Math.ceil(rect.y + rect.h));
+  return right <= left || bottom <= top
+    ? null
+    : { x: left, y: top, w: right - left, h: bottom - top };
+};
+
+export const unionRect = (rects: ReadonlyArray<VisualRect>): VisualRect | null => {
+  if (rects.length === 0) return null;
+  const left = Math.min(...rects.map((rect) => rect.x));
+  const top = Math.min(...rects.map((rect) => rect.y));
+  const right = Math.max(...rects.map((rect) => rect.x + rect.w));
+  const bottom = Math.max(...rects.map((rect) => rect.y + rect.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+};
+
+/** Whether two crops show the same pixels. Crops of different sizes never match. */
+export const cropsEqual = (
+  a: PngImage,
+  aRect: VisualRect,
+  b: PngImage,
+  bRect: VisualRect,
+): boolean => {
+  const ra = clipRect(aRect, a);
+  const rb = clipRect(bRect, b);
+  if (ra === null || rb === null || ra.w !== rb.w || ra.h !== rb.h) return false;
+  for (let y = 0; y < ra.h; y++) {
+    const rowA = ((ra.y + y) * a.width + ra.x) * 4;
+    const rowB = ((rb.y + y) * b.width + rb.x) * 4;
+    for (let i = 0; i < ra.w * 4; i++) {
+      if (a.data[rowA + i] !== b.data[rowB + i]) return false;
+    }
+  }
+  return true;
+};
+
 const overlaps = (a: VisualRect, b: VisualRect) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 

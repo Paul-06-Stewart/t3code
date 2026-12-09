@@ -17,6 +17,16 @@ const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 export const hasPngSignature = (bytes: Uint8Array): boolean =>
   bytes.length >= 8 && SIGNATURE.every((value, index) => bytes[index] === value);
 
+/** Reads width and height from the IHDR chunk without inflating pixels. */
+export const pngSize = (bytes: Uint8Array): { width: number; height: number } | null => {
+  if (!hasPngSignature(bytes) || bytes.length < 24) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (String.fromCharCode(...bytes.subarray(12, 16)) !== "IHDR") return null;
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width === 0 || height === 0 ? null : { width, height };
+};
+
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
 const paeth = (a: number, b: number, c: number): number => {

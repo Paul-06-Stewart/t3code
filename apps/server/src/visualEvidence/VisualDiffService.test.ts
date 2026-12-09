@@ -313,4 +313,100 @@ describe("VisualDiffService", () => {
       }).pipe(Effect.provide(layer)),
     ),
   );
+
+  it.effect("clips links to the screenshot and groups instances into one changed element", () =>
+    withRepo((repo) =>
+      Effect.gen(function* () {
+        const writer = makeEvidenceWriter(repo.store);
+        const source = { file: "src/Card.tsx", startLine: 3, endLine: 3 };
+        const records = [
+          element("inside", PAINT, source),
+          element("overflowing", { x: 100, y: 30, w: 60, h: 20 }, source),
+          element("offscreen", { x: 200, y: 30, w: 40, h: 20 }, source),
+        ];
+        writer.putBundle({
+          sha: repo.base,
+          journeys: [
+            {
+              journeyId: "j1",
+              steps: [writer.step({ stepId: "s1", index: 0, png: plain(), elements: records })],
+            },
+          ],
+        });
+        writer.putBundle({
+          sha: repo.head,
+          journeys: [
+            {
+              journeyId: "j1",
+              steps: [writer.step({ stepId: "s1", index: 0, png: painted(), elements: records })],
+            },
+          ],
+        });
+        const service = yield* VisualDiffService.VisualDiffService;
+        const result = ready(
+          yield* service.get({ cwd: repo.cwd, base: repo.base, head: repo.head }),
+        );
+        assert.isFalse(result.links.some((link) => link.eid === "offscreen"));
+        for (const link of result.links) {
+          assert.isAtLeast(link.rect.x, 0);
+          assert.isAtMost(link.rect.x + link.rect.w, 120);
+          assert.isAtMost(link.rect.y + link.rect.h, 80);
+        }
+        assert.deepStrictEqual(result.links.find((link) => link.eid === "overflowing")?.rect, {
+          x: 100,
+          y: 30,
+          w: 20,
+          h: 20,
+        });
+        assert.strictEqual(result.elements.length, 1);
+        const changed = result.elements[0];
+        assert.strictEqual(changed?.source.startLine, 3);
+        assert.deepStrictEqual(
+          changed?.states.map((row) => row.states),
+          [["default"]],
+        );
+        assert.isNotNull(changed?.states[0]?.base ?? null);
+        assert.isNotNull(changed?.states[0]?.head ?? null);
+        assert.deepStrictEqual(changed?.sameStates, []);
+        assert.deepStrictEqual(
+          changed?.appearances.map((appearance) => [
+            appearance.stepId,
+            appearance.instances.length,
+          ]),
+          [["s1", 2]],
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
+  );
+
+  it.effect("collapses states whose before and after pixels match", () =>
+    withRepo((repo) =>
+      Effect.gen(function* () {
+        const writer = makeEvidenceWriter(repo.store);
+        const card = element("card", PAINT, { file: "src/Card.tsx", startLine: 3, endLine: 3 });
+        const steps = (png: () => Uint8Array) => [
+          writer.step({ stepId: "light", index: 0, png: png(), elements: [card] }),
+          {
+            ...writer.step({ stepId: "dark", index: 1, png: plain(), elements: [card] }),
+            colorScheme: "dark" as const,
+          },
+        ];
+        writer.putBundle({ sha: repo.base, journeys: [{ journeyId: "j1", steps: steps(plain) }] });
+        writer.putBundle({
+          sha: repo.head,
+          journeys: [{ journeyId: "j1", steps: steps(painted) }],
+        });
+        const service = yield* VisualDiffService.VisualDiffService;
+        const result = ready(
+          yield* service.get({ cwd: repo.cwd, base: repo.base, head: repo.head }),
+        );
+        const changed = result.elements[0];
+        assert.deepStrictEqual(
+          changed?.states.map((row) => row.states),
+          [["default"]],
+        );
+        assert.deepStrictEqual(changed?.sameStates, ["dark"]);
+      }).pipe(Effect.provide(layer)),
+    ),
+  );
 });

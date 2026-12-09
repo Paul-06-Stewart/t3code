@@ -347,6 +347,7 @@ describe("summarizeVisualDiff", () => {
       links: [],
       unlinkedHunks: [{ hunkId: parsePatch(PATCH)[0]!.hunkId, reason: "comment-only" }],
       surfaces: [],
+      elements: [],
       impacts: [],
       journeys: [
         {

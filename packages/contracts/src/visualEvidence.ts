@@ -267,6 +267,59 @@ export const BackendImpact = Schema.Struct({
 });
 export type BackendImpact = typeof BackendImpact.Type;
 
+/** A rectangle of one screenshot. `size` is the whole screenshot's, so a client can crop without decoding. */
+export const VisualCrop = Schema.Struct({
+  screenshot: VisualBlobRef,
+  size: VisualViewport,
+  rect: VisualRect,
+});
+export type VisualCrop = typeof VisualCrop.Type;
+
+export const ElementStateMissing = Schema.Literals([
+  "base-not-captured",
+  "base-not-rendered",
+  "head-not-rendered",
+]);
+export type ElementStateMissing = typeof ElementStateMissing.Type;
+
+/** States whose before and after crops are the same pair of pictures. */
+export const ElementStateRow = Schema.Struct({
+  states: Schema.Array(VisualStateName),
+  base: Schema.NullOr(VisualCrop),
+  head: Schema.NullOr(VisualCrop),
+  missing: Schema.NullOr(ElementStateMissing),
+});
+export type ElementStateRow = typeof ElementStateRow.Type;
+
+/** One route and viewport where the element renders; light and dark captures of it merge. */
+export const ElementAppearance = Schema.Struct({
+  journeyId: JourneyId,
+  stepId: StepId,
+  side: Schema.Literals(["base", "head"]),
+  route: VisualText,
+  viewport: VisualViewport,
+  colorSchemes: Schema.Array(Schema.Literals(["light", "dark"])),
+  crop: VisualCrop,
+  /** Every instance on that page, in screenshot pixels, clipped to the screenshot. */
+  instances: Schema.Array(VisualRect),
+});
+export type ElementAppearance = typeof ElementAppearance.Type;
+
+/** One source element a hunk changed, with its rendered states and where it renders. */
+export const ChangedElement = Schema.Struct({
+  elementId: TrimmedNonEmptyString,
+  tag: TrimmedNonEmptyString,
+  names: Schema.Array(VisualText),
+  source: SourceSpan,
+  hunkIds: Schema.Array(HunkId),
+  /** States where before and after differ, or one side has no capture. */
+  states: Schema.Array(ElementStateRow),
+  /** States whose before and after pixels are identical. */
+  sameStates: Schema.Array(VisualStateName),
+  appearances: Schema.Array(ElementAppearance),
+});
+export type ChangedElement = typeof ChangedElement.Type;
+
 export const VisualDiffResult = Schema.Struct({
   base: GitObjectSha,
   head: GitObjectSha,
@@ -276,6 +329,7 @@ export const VisualDiffResult = Schema.Struct({
   links: Schema.Array(HunkLink),
   unlinkedHunks: Schema.Array(Schema.Struct({ hunkId: HunkId, reason: UnlinkedReason })),
   surfaces: Schema.Array(PrimitiveSurface),
+  elements: Schema.Array(ChangedElement),
   impacts: Schema.Array(BackendImpact),
 });
 export type VisualDiffResult = typeof VisualDiffResult.Type;
