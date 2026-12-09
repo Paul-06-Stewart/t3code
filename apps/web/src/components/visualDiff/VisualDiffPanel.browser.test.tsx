@@ -7,6 +7,7 @@ import { VisualDiffPanel } from "./VisualDiffPanel";
 import { useVisualDiffSelectionStore } from "./visualDiffSelectionStore";
 import {
   fixtureBlobUrl,
+  FIXTURE_HUNK_LOGIC,
   FIXTURE_REGION_EXPLAINED,
   FIXTURE_REGION_UNEXPLAINED,
   missingBundlesFixture,
@@ -83,6 +84,23 @@ describe("VisualDiffPanel", () => {
     await expect
       .poll(() => screen.container.querySelectorAll("[data-tone='unexplained']").length)
       .toBe(1);
+  });
+
+  it("lists the screens a logic hunk reaches and opens one", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    const row = screen.getByTestId("backend-impact-row");
+    await expect.element(row.getByText("users.nickname")).toBeVisible();
+    await expect.element(row.getByText("Affects 1 screen")).toBeVisible();
+    await expect.element(row.getByText("could reach 1 more")).toBeVisible();
+    await userEvent.hover(row);
+    expect(useVisualDiffSelectionStore.getState().hoveredHunkIds).toEqual([FIXTURE_HUNK_LOGIC]);
+    await userEvent.click(row.getByRole("button", { name: /Open profile/ }));
+    await expect
+      .element(screen.getByRole("button", { name: "Open profile" }).first())
+      .toHaveAttribute("aria-current", "step");
   });
 
   it("shows the capture command when bundles are missing", async () => {

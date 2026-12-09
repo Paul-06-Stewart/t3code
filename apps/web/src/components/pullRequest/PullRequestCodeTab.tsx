@@ -119,6 +119,7 @@ import { useDiffWorkerPool, useDiffWorkerPoolReady } from "../DiffWorkerPoolProv
 import { Badge } from "~/components/ui/badge";
 import { readHoveredDiffLine } from "../visualDiff/diffLineHover";
 import { useVisualDiffSelectionStore } from "../visualDiff/visualDiffSelectionStore";
+import { HunkImpactCard } from "../visualDiff/BackendImpactList";
 import { createHunkLookup } from "../visualDiff/visualDiffModel";
 import { useVisualDiffResult } from "../visualDiff/useVisualDiffResult";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
@@ -1260,6 +1261,9 @@ function PullRequestCodeTab({
   const visualDiff = useVisualDiffResult(environmentId, detail);
   const hunkLookup = visualDiff === null ? null : createHunkLookup(visualDiff);
   const hoverHunk = useVisualDiffSelectionStore((state) => state.hoverHunk);
+  const hoveredHunkId = useVisualDiffSelectionStore((state) => state.hoveredHunkIds[0] ?? null);
+  const hoveredImpact =
+    hunkLookup === null || hoveredHunkId === null ? null : hunkLookup.impactOf(hoveredHunkId);
 
   const renderHeaderMetadata = (item: CodeViewItem<ReviewAnnotationGroup>) => {
     if (item.type !== "diff") return null;
@@ -2155,6 +2159,7 @@ function PullRequestCodeTab({
             }
           }}
         >
+          {hoveredImpact === null ? null : <HunkImpactCard impact={hoveredImpact} />}
           {/* The viewer must own its scroll element to position virtual rows within it. */}
           <FileViewedToggleContext value={fileViewedToggle}>
             <StyledDiffCodeView<ReviewAnnotationGroup>

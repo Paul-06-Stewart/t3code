@@ -102,14 +102,75 @@ export function surfaceRows(surfaces: ReadonlyArray<PrimitiveSurface>): Readonly
   });
 }
 
+export interface ImpactScreen {
+  readonly journeyId: string;
+  readonly stepId: string;
+  readonly journeyTitle: string;
+  readonly stepTitle: string;
+  readonly observed: boolean;
+  readonly elements: number;
+}
+
+export interface HunkImpact {
+  readonly hunkId: HunkId;
+  readonly file: string;
+  readonly symbol: string;
+  readonly screens: ReadonlyArray<ImpactScreen>;
+  readonly observed: number;
+}
+
+export function hunkImpacts(result: VisualDiffResult): ReadonlyArray<HunkImpact> {
+  const fileByHunk = new Map(result.hunks.map((hunk) => [hunk.hunkId, hunk.file]));
+  const titles = new Map<string, readonly [string, string]>(
+    result.journeys.flatMap((journey) =>
+      journey.steps.map(
+        (step) => [`${journey.journeyId}/${step.stepId}`, [journey.title, step.title]] as const,
+      ),
+    ),
+  );
+  return result.impacts.flatMap((impact) => {
+    const screens = new Map<string, ImpactScreen>();
+    for (const surface of impact.surfaces) {
+      if (surface.journeyId === null || surface.stepId === null) continue;
+      const key = `${surface.journeyId}/${surface.stepId}`;
+      const [journeyTitle, stepTitle] = titles.get(key) ?? [surface.journeyId, surface.stepId];
+      const known = screens.get(key);
+      screens.set(key, {
+        journeyId: surface.journeyId,
+        stepId: surface.stepId,
+        journeyTitle,
+        stepTitle,
+        observed: (known?.observed ?? false) || surface.observed,
+        elements: (known?.elements ?? 0) + (surface.eid === null ? 0 : 1),
+      });
+    }
+    if (screens.size === 0) return [];
+    const ordered = [...screens.values()].toSorted(
+      (a, b) => Number(b.observed) - Number(a.observed),
+    );
+    return [
+      {
+        hunkId: impact.hunkId,
+        file: fileByHunk.get(impact.hunkId) ?? "",
+        symbol: impact.symbol,
+        screens: ordered,
+        observed: ordered.filter((screen) => screen.observed).length,
+      },
+    ];
+  });
+}
+
 export interface HunkLookup {
   readonly hunkAt: (file: string, sides: ReadonlyArray<ImageSide>, line: number) => HunkId | null;
   readonly linkedCount: (file: string) => number;
+  readonly impactOf: (hunkId: HunkId) => HunkImpact | null;
 }
 
 export function createHunkLookup(result: VisualDiffResult): HunkLookup {
   const fileByHunk = new Map(result.hunks.map((hunk) => [hunk.hunkId, hunk.file]));
+  const impactByHunk = new Map(hunkImpacts(result).map((impact) => [impact.hunkId, impact]));
   return {
+    impactOf: (hunkId) => impactByHunk.get(hunkId) ?? null,
     hunkAt: (file, sides, line) =>
       result.hunks.find(
         (hunk) =>

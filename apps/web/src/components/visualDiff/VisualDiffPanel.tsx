@@ -14,6 +14,7 @@ import { Toggle } from "~/components/ui/toggle";
 import { ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
+import { BackendImpactList } from "./BackendImpactList";
 import { VisualRegionList } from "./VisualRegionList";
 import { VisualAppearancesView, VisualStatesView } from "./VisualSurfaceViews";
 import { VisualStepImage, type ImageBox } from "./VisualStepImage";
@@ -28,6 +29,7 @@ import {
   stepRegions,
   type ImageSide,
   type VisualDiffMode,
+  hunkImpacts,
 } from "./visualDiffModel";
 
 type ResolveBlobUrl = (ref: VisualBlobRef) => string;
@@ -365,6 +367,8 @@ function ReadyPanel(props: {
   const hoveredHunkIds = useVisualDiffSelectionStore((state) => state.hoveredHunkIds);
   const hoveredRegionId = useVisualDiffSelectionStore((state) => state.hoveredRegionId);
   const hoverRegion = useVisualDiffSelectionStore((state) => state.hoverRegion);
+  const hoverHunk = useVisualDiffSelectionStore((state) => state.hoverHunk);
+  const impacts = hunkImpacts(result);
   const journey = journeys.find((entry) => entry.journeyId === journeyId) ?? journeys[0];
   const step =
     journey?.steps.find((entry) => entry.stepId === stepId) ??
@@ -430,7 +434,7 @@ function ReadyPanel(props: {
             role="status"
             className={cn(
               "text-xs text-info-foreground",
-              hoveredHunkIds.length === 0 && "invisible",
+              !result.links.some((link) => hoveredHunkIds.includes(link.hunkId)) && "invisible",
             )}
           >
             <T>Linked selection: this hunk is linked to the highlighted element.</T>
@@ -456,6 +460,22 @@ function ReadyPanel(props: {
                 onHover={hoverRegion}
               />
             </section>
+            {impacts.length === 0 ? null : (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-xs font-medium">
+                  <T>Logic changes</T>
+                </h3>
+                <BackendImpactList
+                  impacts={impacts}
+                  hoveredHunkIds={hoveredHunkIds}
+                  onHover={hoverHunk}
+                  onOpen={(screen) => {
+                    setJourneyId(screen.journeyId);
+                    setStepId(screen.stepId);
+                  }}
+                />
+              </section>
+            )}
           </div>
         ) : mode === "states" ? (
           <VisualStatesView surfaces={result.surfaces} resolveBlobUrl={props.resolveBlobUrl} />

@@ -16,6 +16,7 @@ export function fixtureBlobUrl(ref: VisualBlobRef): string {
 }
 
 const FIXTURE_HUNK_EXPLAINED = "hunk-role-select";
+export const FIXTURE_HUNK_LOGIC = "hunk-profile-nickname";
 export const FIXTURE_REGION_EXPLAINED = "region-role-select";
 export const FIXTURE_REGION_UNEXPLAINED = "region-footer";
 
@@ -110,6 +111,14 @@ export const readyFixture = Schema.decodeSync(VisualDiffStatus)({
         end: 18,
         kind: "jsx",
       },
+      {
+        hunkId: FIXTURE_HUNK_LOGIC,
+        file: "src/db/schema.ts",
+        side: "head",
+        start: 4,
+        end: 4,
+        kind: "logic",
+      },
     ],
     links: [
       {
@@ -142,7 +151,45 @@ export const readyFixture = Schema.decodeSync(VisualDiffStatus)({
         appearances: [{ journeyId: "invite", stepId: "invite-fill", eids: ["e1", "e2"] }],
       },
     ],
-    impacts: [],
+    impacts: [
+      {
+        hunkId: FIXTURE_HUNK_LOGIC,
+        symbol: "users.nickname",
+        entries: [{ kind: "page", file: "app/profile/page.tsx", route: "/profile" }],
+        surfaces: [
+          {
+            role: "displays",
+            journeyId: "profile",
+            stepId: "profile-open",
+            eid: null,
+            confidence: 0.7,
+            via: "import-graph",
+            observed: true,
+            reason: "Reached through app/profile/page.tsx",
+          },
+          {
+            role: "displays",
+            journeyId: "profile",
+            stepId: "profile-open",
+            eid: "e9",
+            confidence: 0.7,
+            via: "import-graph",
+            observed: true,
+            reason: "Rendered by components/profile-card.tsx",
+          },
+          {
+            role: "collects",
+            journeyId: "invite",
+            stepId: "invite-open",
+            eid: null,
+            confidence: 0.35,
+            via: "import-graph",
+            observed: false,
+            reason: "Reached through app/invite/layout.tsx",
+          },
+        ],
+      },
+    ],
   },
 });
 

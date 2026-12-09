@@ -24186,6 +24186,36 @@
   "31d67745f32ff01e": "7 dni",
   "034099202926ab1d": "30 dni",
   "c641e18bae73f231": "90 dni",
+  "93c8d8f0ae4aef51": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Could affect ", ["count"], " screen"],
+        "other": ["Could affect ", ["count"], " screens"]
+      }
+    ]
+  ],
+  "6a7ffd627cfbde51": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Affects ", ["count"], " screen"],
+        "other": ["Affects ", ["count"], " screens"]
+      }
+    ]
+  ],
+  "e8f15326c5eb18a6": "Logic changes",
+  "ee0046d293741af7": ["Show ", ["journey"], " / ", ["step"]],
+  "e4987be290d1527e": [
+    "could reach ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more"
+  ],
   "8c6772eb49a98957": "Journeys",
   "e04f13145dc71ca0": "Steps",
   "76849f77dcd74b79": "Before",
@@ -24218,6 +24248,7 @@
   "0a84d98d6dede60c": "Where it appears",
   "b4141bc18747386f": "Linked selection: this hunk is linked to the highlighted element.",
   "0d132e313eace165": "Changed regions",
+  "ca886fd0aab91d04": "Logic changes",
   "71f7e69fe2e0f23d": "Changed regions",
   "cdbfd7c5a9b0755d": "Why:",
   "c1db2cd9778f2322": "No changed regions in this step.",
