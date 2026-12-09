@@ -7,6 +7,7 @@ import { VisualDiffPanel } from "./VisualDiffPanel";
 import { useVisualDiffSelectionStore } from "./visualDiffSelectionStore";
 import {
   fixtureBlobUrl,
+  FIXTURE_HUNK_EXPLAINED,
   FIXTURE_REGION_EXPLAINED,
   FIXTURE_REGION_UNEXPLAINED,
   missingBundlesFixture,
@@ -47,7 +48,7 @@ describe("VisualDiffPanel", () => {
     await expect.element(screen.getByTestId("visual-box").first()).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "States" }));
-    await expect.element(screen.getByTestId("visual-surface")).toBeVisible();
+    await expect.element(screen.getByTestId("visual-element-states")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Where it appears" }));
     await expect.element(screen.getByTestId("visual-appearances")).toBeVisible();
@@ -83,6 +84,80 @@ describe("VisualDiffPanel", () => {
     await expect
       .poll(() => screen.container.querySelectorAll("[data-tone='unexplained']").length)
       .toBe(1);
+  });
+
+  it("keeps every box on the screenshot when the panel is wider than the image", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <div style={{ width: 1400 }}>
+        <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />
+      </div>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Tint" }));
+    useVisualDiffSelectionStore.getState().hoverHunk(FIXTURE_HUNK_EXPLAINED);
+    await imagesLoaded(screen.container);
+    await expect
+      .poll(() => screen.container.querySelectorAll("[data-testid='visual-box']").length)
+      .toBe(3);
+    const image = screen.getByRole("img", { name: "After" }).element().getBoundingClientRect();
+    expect(image.width).toBeLessThan(1000);
+    for (const box of screen.container.querySelectorAll("[data-testid='visual-box']")) {
+      const rect = box.getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(image.left - 0.5);
+      expect(rect.top).toBeGreaterThanOrEqual(image.top - 0.5);
+      expect(rect.right).toBeLessThanOrEqual(image.right + 0.5);
+      expect(rect.bottom).toBeLessThanOrEqual(image.bottom + 0.5);
+    }
+  });
+
+  it("names the element and line a hovered hunk links to", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    useVisualDiffSelectionStore.getState().hoverHunk(FIXTURE_HUNK_EXPLAINED);
+    await expect
+      .poll(() => screen.getByTestId("visual-linked-selection").element().textContent)
+      .toContain('Linked: <select> "Role" at RoleSelect.tsx:10');
+  });
+
+  it("shows one row per differing state and collapses identical ones", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "States" }));
+    const rows = screen.getByTestId("visual-state-row");
+    await expect.poll(() => rows.first().element().textContent).toContain("default");
+    await expect.poll(() => rows.nth(1).element().textContent).toContain("hover, focus");
+    await expect
+      .poll(() => rows.nth(1).element().textContent)
+      .toContain("Not captured before this change");
+    await expect
+      .poll(() => screen.getByTestId("visual-same-states").element().textContent)
+      .toContain("Same before and after in 1 state: dark");
+  });
+
+  it("opens the step behind a Where it appears card in Side by side", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open invite dialog" }));
+    await userEvent.click(screen.getByRole("button", { name: "Where it appears" }));
+    const card = screen.getByTestId("visual-appearance-card");
+    await expect.poll(() => card.element().textContent).toContain("/invite");
+    await expect
+      .poll(() => card.element().textContent)
+      .toContain("400 by 300 pixels, light and dark");
+    await expect.poll(() => card.element().textContent).toContain("Appears 2 times on this page");
+    await userEvent.click(card);
+    await expect
+      .element(screen.getByRole("button", { name: "Side by side" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(screen.getByRole("button", { name: "Fill the form" }))
+      .toHaveAttribute("aria-current", "step");
   });
 
   it("shows the capture command when bundles are missing", async () => {

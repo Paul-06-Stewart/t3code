@@ -21603,13 +21603,86 @@
   "d90dcd518f53ed4b": "Tint",
   "f2e9ba3fe62c77d1": "States",
   "0a84d98d6dede60c": "Where it appears",
-  "b4141bc18747386f": "Linked selection: this hunk is linked to the highlighted element.",
+  "a0b3796ad12b215f": [
+    "Linked: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9ac9f498bb2f3e87": [
+    "Linked: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " at ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0d132e313eace165": "Changed regions",
   "71f7e69fe2e0f23d": "Changed regions",
   "cdbfd7c5a9b0755d": "Why:",
   "c1db2cd9778f2322": "No changed regions in this step.",
-  "5aaf59d6ea44e90a": "No component states were captured for this change.",
-  "55b239ed97e24251": "No appearances of the changed components were found in the captured journeys.",
+  "fa345408e0e87259": ["Before, ", ["_gt_1"]],
+  "09b4cf416b18ffb6": ["After, ", ["_gt_1"]],
+  "d8e44bd4316dba5c": "light and dark",
+  "64959815878df66f": "dark",
+  "c5130eaee3f89e78": "light",
+  "c052ef011068e5f1": "Not captured before this change. Only the new version was recorded in this state.",
+  "54aa2a97f1cfc982": "Not on screen before this change.",
+  "9b25a22c6cdac89b": "Not on screen after this change.",
+  "ad82edc5af350ef9": "No changed element was found on screen in the captured journeys.",
+  "e1b74342250ece25": "No state of this element looks different after the change.",
+  "df62ae6137e873dc": [
+    "Same before and after in 1 state: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9d621fbeded8e8c4": [
+    "Same before and after in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " states:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "b3048d0439e570a9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " by ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ",
+    "pixels, ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "3c4e49f93b3c8765": "Appears once on this page",
+  "77774a2e0ae38bdd": [
+    "Appears ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " times on this page"
+  ],
+  "a2f1571783c194d5": "(before the change only)",
   "ce090394867122c2": "保存せずに移動しますか？このファイルへの変更は失われます。",
   "b2b0196ed100a298": "未保存の変更",
   "e2c568e32501dd8e": "保存済み、実行中",

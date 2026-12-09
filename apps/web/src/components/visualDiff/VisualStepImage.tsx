@@ -36,7 +36,7 @@ export function VisualStepImage(props: {
 }) {
   const [size, setSize] = useState<NaturalSize | null>(null);
   return (
-    <div className={cn("relative inline-block max-w-full", props.className)}>
+    <div className={cn("relative w-fit max-w-full", props.className)}>
       <img
         src={props.src}
         alt={props.alt}

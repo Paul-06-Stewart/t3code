@@ -1,4 +1,4 @@
-import { VisualDiffStatus, type VisualBlobRef } from "@t3tools/contracts";
+import { HunkId, VisualDiffStatus, type VisualBlobRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 const blob = (n: number) => `sha256:${n.toString(16).padStart(64, "0")}`;
@@ -15,9 +15,15 @@ export function fixtureBlobUrl(ref: VisualBlobRef): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-const FIXTURE_HUNK_EXPLAINED = "hunk-role-select";
+export const FIXTURE_HUNK_EXPLAINED = HunkId.make("hunk-role-select");
 export const FIXTURE_REGION_EXPLAINED = "region-role-select";
 export const FIXTURE_REGION_UNEXPLAINED = "region-footer";
+
+const crop = (n: number, r: ReturnType<typeof rect>) => ({
+  screenshot: blob(n),
+  size: { width: FIXTURE_IMAGE_WIDTH, height: FIXTURE_IMAGE_HEIGHT },
+  rect: r,
+});
 
 const span = (file: string, line: number) => ({
   file,
@@ -140,6 +146,42 @@ export const readyFixture = Schema.decodeSync(VisualDiffStatus)({
           { state: "hover", screenshot: blob(23), rect: rect(0, 0, 80, 30) },
         ],
         appearances: [{ journeyId: "invite", stepId: "invite-fill", eids: ["e1", "e2"] }],
+      },
+    ],
+    elements: [
+      {
+        elementId: "head:src/invite/RoleSelect.tsx:10:2",
+        tag: "select",
+        names: ["Role"],
+        source: span("src/invite/RoleSelect.tsx", 10),
+        hunkIds: [FIXTURE_HUNK_EXPLAINED],
+        states: [
+          {
+            states: ["default"],
+            base: crop(12, rect(40, 60, 200, 40)),
+            head: crop(13, rect(40, 60, 200, 40)),
+            missing: null,
+          },
+          {
+            states: ["hover", "focus"],
+            base: null,
+            head: crop(21, rect(0, 0, 400, 300)),
+            missing: "base-not-captured",
+          },
+        ],
+        sameStates: ["dark"],
+        appearances: [
+          {
+            journeyId: "invite",
+            stepId: "invite-fill",
+            side: "head",
+            route: "/invite",
+            viewport: { width: 400, height: 300 },
+            colorSchemes: ["light", "dark"],
+            crop: crop(13, rect(40, 60, 200, 40)),
+            instances: [rect(40, 60, 90, 40), rect(150, 60, 90, 40)],
+          },
+        ],
       },
     ],
     impacts: [],

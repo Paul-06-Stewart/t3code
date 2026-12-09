@@ -6,7 +6,7 @@ import type {
   VisualDiffResult,
   VisualDiffStatus,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -22,6 +22,7 @@ import {
   journeyStatus,
   firstInterestingStep,
   highlightedLinks,
+  linkedSelection,
   orderJourneys,
   regionRect,
   stepImages,
@@ -276,7 +277,7 @@ function StepViewer(props: {
           />
           <T>After</T>
         </label>
-        <div className="relative inline-block max-w-full">
+        <div className="relative w-fit max-w-full">
           {images.base === null ? null : (
             <img
               src={props.resolveBlobUrl(images.base)}
@@ -370,6 +371,7 @@ function ReadyPanel(props: {
     journey?.steps.find((entry) => entry.stepId === stepId) ??
     (journey === undefined ? undefined : firstInterestingStep(journey));
   const regions = step === undefined ? [] : stepRegions(step);
+  const linked = linkedSelection(result, hoveredHunkIds);
 
   if (journey === undefined || step === undefined) {
     return (
@@ -426,16 +428,25 @@ function ReadyPanel(props: {
               <T>Where it appears</T>
             </Toggle>
           </ToggleGroup>
-          <span
-            role="status"
-            className={cn(
-              "text-xs text-info-foreground",
-              hoveredHunkIds.length === 0 && "invisible",
-            )}
-          >
-            <T>Linked selection: this hunk is linked to the highlighted element.</T>
-          </span>
         </div>
+        <p
+          role="status"
+          data-testid="visual-linked-selection"
+          className={cn(
+            "h-4 truncate text-xs leading-4 text-info-foreground",
+            linked === null && "invisible",
+          )}
+        >
+          {linked === null ? null : linked.title === null ? (
+            <T>
+              Linked: <Var>{linked.location}</Var>
+            </T>
+          ) : (
+            <T>
+              Linked: <Var>{linked.title}</Var> at <Var>{linked.location}</Var>
+            </T>
+          )}
+        </p>
         {stepMode ? (
           <div className="flex flex-col gap-4">
             <StepViewer
@@ -458,12 +469,16 @@ function ReadyPanel(props: {
             </section>
           </div>
         ) : mode === "states" ? (
-          <VisualStatesView surfaces={result.surfaces} resolveBlobUrl={props.resolveBlobUrl} />
+          <VisualStatesView elements={result.elements} resolveBlobUrl={props.resolveBlobUrl} />
         ) : (
           <VisualAppearancesView
-            surfaces={result.surfaces}
-            journeys={result.journeys}
+            elements={result.elements}
             resolveBlobUrl={props.resolveBlobUrl}
+            onOpenStep={(nextJourneyId, nextStepId) => {
+              setJourneyId(nextJourneyId);
+              setStepId(nextStepId);
+              setMode("side-by-side");
+            }}
           />
         )}
       </div>

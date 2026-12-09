@@ -3,7 +3,8 @@ import type {
   HunkId,
   HunkLink,
   JourneyDiff,
-  PrimitiveSurface,
+  ChangedElement,
+  VisualCrop,
   StepDiff,
   StepImages,
   VisualDiffResult,
@@ -78,30 +79,6 @@ export function highlightedLinks(
   return links.filter((link) => hoveredHunkIds.includes(link.hunkId));
 }
 
-export interface SurfaceRow {
-  readonly key: string;
-  readonly before: PrimitiveSurface | null;
-  readonly after: PrimitiveSurface;
-}
-
-/**
- * Surfaces of one component are paired in order: with two entries the first is the base capture
- * and the second the head capture; a lone entry is the head capture.
- */
-export function surfaceRows(surfaces: ReadonlyArray<PrimitiveSurface>): ReadonlyArray<SurfaceRow> {
-  const groups = new Map<string, PrimitiveSurface[]>();
-  for (const surface of surfaces) {
-    const key = `${surface.component.file}:${surface.component.startLine}`;
-    groups.set(key, [...(groups.get(key) ?? []), surface]);
-  }
-  return [...groups].flatMap(([key, group]) => {
-    const after = group.at(-1);
-    return after === undefined
-      ? []
-      : [{ key, before: group.length > 1 ? (group[0] ?? null) : null, after }];
-  });
-}
-
 export interface HunkLookup {
   readonly hunkAt: (file: string, sides: ReadonlyArray<ImageSide>, line: number) => HunkId | null;
   readonly linkedCount: (file: string) => number;
@@ -124,14 +101,55 @@ export function createHunkLookup(result: VisualDiffResult): HunkLookup {
   };
 }
 
-type Appearance = PrimitiveSurface["appearances"][number];
+const STATE_LABEL_ORDER = ["default", "mobile", "dark", "hover", "focus", "active"];
 
-export function groupAppearances(
-  appearances: ReadonlyArray<Appearance>,
-): ReadonlyMap<Appearance["journeyId"], ReadonlyArray<Appearance>> {
-  const groups = new Map<Appearance["journeyId"], Appearance[]>();
-  for (const appearance of appearances) {
-    groups.set(appearance.journeyId, [...(groups.get(appearance.journeyId) ?? []), appearance]);
-  }
-  return groups;
+/** The crop's rect grown by `padding` pixels of context, kept inside the screenshot. */
+export function cropFrame(crop: VisualCrop, padding: number): VisualRect {
+  const x = Math.max(0, crop.rect.x - padding);
+  const y = Math.max(0, crop.rect.y - padding);
+  const right = Math.min(crop.size.width, crop.rect.x + crop.rect.w + padding);
+  const bottom = Math.min(crop.size.height, crop.rect.y + crop.rect.h + padding);
+  return { x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) };
+}
+
+function fileBaseName(file: string): string {
+  return file.slice(file.lastIndexOf("/") + 1);
+}
+
+export function elementTitle(element: Pick<ChangedElement, "tag" | "names">): string {
+  const names = element.names.slice(0, 3).map((name) => `"${name}"`);
+  const more = element.names.length > 3 ? ` +${element.names.length - 3}` : "";
+  return names.length === 0 ? `<${element.tag}>` : `<${element.tag}> ${names.join(", ")}${more}`;
+}
+
+export function stateNames(states: ReadonlyArray<string>): string {
+  return [...states]
+    .sort((a, b) => STATE_LABEL_ORDER.indexOf(a) - STATE_LABEL_ORDER.indexOf(b))
+    .join(", ");
+}
+
+export interface LinkedSelection {
+  readonly title: string | null;
+  readonly location: string;
+}
+
+/** Names what a hovered hunk drew on screen: its element and the hunk's file and line. */
+export function linkedSelection(
+  result: Pick<VisualDiffResult, "elements" | "hunks">,
+  hunkIds: ReadonlyArray<HunkId>,
+): LinkedSelection | null {
+  if (hunkIds.length === 0) return null;
+  const element = result.elements.find((candidate) =>
+    candidate.hunkIds.some((hunkId) => hunkIds.includes(hunkId)),
+  );
+  const hunk = result.hunks.find((candidate) => hunkIds.includes(candidate.hunkId));
+  const location =
+    hunk !== undefined
+      ? `${fileBaseName(hunk.file)}:${hunk.start}`
+      : element !== undefined
+        ? `${fileBaseName(element.source.file)}:${element.source.startLine}`
+        : null;
+  return location === null
+    ? null
+    : { title: element === undefined ? null : elementTitle(element), location };
 }
