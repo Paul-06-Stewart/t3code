@@ -299,6 +299,21 @@ const overlapping = (info: ModuleInfo, range: LineRange): ReadonlyArray<Declarat
     (declaration) => declaration.start <= range.end && range.start <= declaration.end,
   );
 
+const COMMENT_OR_BLANK = /^(?:$|\/\/|\/\*|\*)/;
+
+const edited = (
+  info: ModuleInfo,
+  range: LineRange,
+  lines: ReadonlyArray<string>,
+): ReadonlyArray<Declaration> => {
+  const code = lines.flatMap((line, index) =>
+    COMMENT_OR_BLANK.test(line.trim()) ? [] : [range.start + index],
+  );
+  const touched = overlapping(info, range);
+  if (code.length === 0) return touched;
+  return touched.filter((d) => code.some((line) => d.start <= line && line <= d.end));
+};
+
 /** The declarations a hunk edits and the object members its lines name, read from the commit's source. */
 const seedOf = (
   program: Program,
@@ -308,9 +323,12 @@ const seedOf = (
   const file = block.head === null ? block.baseFile : block.file;
   const info = program.modules.get(block.file);
   const baseInfo = baseModules.get(block.baseFile);
-  const head = block.head !== null && info !== undefined ? overlapping(info, block.head) : [];
+  const head =
+    block.head !== null && info !== undefined ? edited(info, block.head, block.headText) : [];
   const base =
-    block.base !== null && baseInfo !== undefined ? overlapping(baseInfo, block.base) : [];
+    block.base !== null && baseInfo !== undefined
+      ? edited(baseInfo, block.base, block.baseText)
+      : [];
   const touched = block.head !== null && info !== undefined ? head : base;
   if (info === undefined) return null;
   if (touched.length === 0) {

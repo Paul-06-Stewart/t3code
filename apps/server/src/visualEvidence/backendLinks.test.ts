@@ -627,3 +627,13 @@ describe("direct evidence", () => {
     }),
   );
 });
+
+describe("hunk scope", () => {
+  it.effect("does not count the declaration above a new one as changed", () =>
+    Effect.gen(function* () {
+      const greet = impactFor(yield* linkCopy(), "src/lib/labels.ts");
+      assert.strictEqual(greet.symbol, "greet");
+      assert.deepStrictEqual(greet.surfaces, []);
+    }),
+  );
+});
