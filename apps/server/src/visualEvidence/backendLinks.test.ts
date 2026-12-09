@@ -229,12 +229,15 @@ const SCREENS: ReadonlyArray<LinkableScreen> = [
   ]),
 ];
 
-const makeFixture = () => {
+const makeFixture = (
+  baseFiles: Record<string, string> = BASE_FILES,
+  headEdits: Record<string, string> = HEAD_EDITS,
+) => {
   const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-backend-links-"));
   initRepo(cwd);
-  for (const [file, text] of Object.entries(BASE_FILES)) write(cwd, file, text);
+  for (const [file, text] of Object.entries(baseFiles)) write(cwd, file, text);
   const base = commitAll(cwd, "base");
-  for (const [file, text] of Object.entries(HEAD_EDITS)) write(cwd, file, text);
+  for (const [file, text] of Object.entries(headEdits)) write(cwd, file, text);
   const head = commitAll(cwd, "head");
   return { cwd, base, head };
 };
@@ -242,6 +245,7 @@ const makeFixture = () => {
 const runLinker = (
   fixture: { cwd: string; base: string; head: string },
   oracle?: BackendLinkOracle,
+  screens: ReadonlyArray<LinkableScreen> = SCREENS,
 ) => {
   const patch = git(fixture.cwd, "diff", "--no-color", "-U0", fixture.base, fixture.head);
   const blocks = parsePatch(patch);
@@ -262,7 +266,7 @@ const runLinker = (
     base: fixture.base,
     head: fixture.head,
     blocks,
-    screens: SCREENS,
+    screens,
     run,
     ...(oracle === undefined ? {} : { oracle }),
   }).pipe(Effect.map((impacts) => ({ impacts, hunks: blocks.map(toVisualHunk) })));
@@ -271,8 +275,11 @@ const runLinker = (
 const impactFor = (
   result: { impacts: ReadonlyArray<BackendImpact>; hunks: ReadonlyArray<VisualHunk> },
   file: string,
+  start?: number,
 ) => {
-  const hunk = result.hunks.find((each) => each.file === file);
+  const hunk = result.hunks.find(
+    (each) => each.file === file && (start === undefined || each.start === start),
+  );
   assert.isDefined(hunk);
   const impact = result.impacts.find((each) => each.hunkId === hunk!.hunkId);
   assert.isDefined(impact);
@@ -293,14 +300,13 @@ describe("backend links", () => {
         assert.strictEqual(schema.symbol, "users.nickname");
         const collects = schema.surfaces.find((surface) => surface.eid === "s1");
         assert.strictEqual(collects?.role, "collects");
-        const shows = schema.surfaces.find((surface) => surface.eid === "p1");
-        assert.strictEqual(shows?.role, "displays");
-        assert.strictEqual(shows?.observed, true);
-        assert.strictEqual(shows?.via, "runtime-network");
+        assert.isFalse(schema.surfaces.some((surface) => surface.eid === "p1"));
         const requested = schema.surfaces.find(
           (surface) => surface.journeyId === "profile" && surface.eid === null,
         );
         assert.strictEqual(requested?.stepId, "390x844-light");
+        assert.strictEqual(requested?.via, "runtime-network");
+        assert.strictEqual(requested?.observed, true);
         const settingsScreen = schema.surfaces.find(
           (surface) => surface.journeyId === "settings" && surface.eid === null,
         );
@@ -404,4 +410,220 @@ describe("routes", () => {
     assert.isTrue(routeMatches("/", "/invest/account", true));
     assert.isFalse(routeMatches("/", "/invest", false));
   });
+});
+
+const LONG_NOTICE =
+  "This example service is provided by an example company. It does not hold customer funds or give advice, and every account is opened with a partner firm that is named on the about page. ";
+
+const copyFile = (prompt: string, intro: string, brand: string, version: string, notice: string) =>
+  [
+    "export const COPY = {",
+    "  signIn: {",
+    '    title: "Sign in to the app",',
+    `    prompt: "${prompt}",`,
+    "  },",
+    "  signUp: {",
+    '    prompt: "Already have an account?",',
+    "  },",
+    "  invite: {",
+    `    intro: "${intro}",`,
+    "  },",
+    `  brand: "${brand}",`,
+    "  spacer: 1,",
+    `  version: "${version}",`,
+    "  gap: 2,",
+    `  notice: "${notice}",`,
+    "};",
+    "",
+  ].join("\n");
+
+const AUTH_FORM = [
+  'import { COPY } from "@/lib/copy";',
+  "export function AuthForm({ mode, invited }) {",
+  "  useEffect(() => {",
+  "    document.title = COPY.brand;",
+  "  }, []);",
+  "  return (",
+  "    <form data-version={COPY.version}>",
+  "      <h1>{COPY.signIn.title}</h1>",
+  "      {invited && <p>{COPY.invite.intro}</p>}",
+  '      {mode === "in" ? (',
+  '        <div className="row">',
+  "          <span>{COPY.signIn.prompt}</span>",
+  "        </div>",
+  "      ) : (",
+  '        <div className="row">',
+  "          <span>{COPY.signUp.prompt}</span>",
+  "        </div>",
+  "      )}",
+  "      <footer>",
+  "        {COPY.notice}",
+  "      </footer>",
+  "    </form>",
+  "  );",
+  "}",
+  "",
+].join("\n");
+
+const COPY_BASE: Record<string, string> = {
+  "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }\n',
+  "src/lib/copy.ts": copyFile(
+    "New here? Create an account",
+    "You were invited to join the team",
+    "Example App",
+    "2026-01-01",
+    LONG_NOTICE,
+  ),
+  "src/components/auth-form.tsx": AUTH_FORM,
+  "src/lib/labels.ts": 'export const LABELS = {\n  done: "All done here",\n};\n',
+  "src/components/status.tsx": [
+    'import { LABELS } from "@/lib/labels";',
+    'import { greet } from "@/lib/labels";',
+    "export function Status() {",
+    "  return <p>{LABELS.done}</p>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/app/sign-in/page.tsx": [
+    'import { AuthForm } from "@/components/auth-form";',
+    "export default function Page() {",
+    '  return <AuthForm mode="in" />;',
+    "}",
+    "",
+  ].join("\n"),
+  "src/app/sign-up/page.tsx": [
+    'import { AuthForm } from "@/components/auth-form";',
+    "export default function Page() {",
+    '  return <AuthForm mode="up" />;',
+    "}",
+    "",
+  ].join("\n"),
+};
+
+const COPY_HEAD: Record<string, string> = {
+  "src/lib/copy.ts": copyFile(
+    "New here? Open an account today",
+    "You were invited to join the whole team",
+    "Example Service",
+    "2026-02-01",
+    `${LONG_NOTICE}Read more there.`,
+  ),
+  "src/lib/labels.ts": [
+    "export const LABELS = {",
+    '  done: "All done here",',
+    "};",
+    "",
+    "/** A greeting. */",
+    "export function greet(name) {",
+    "  return `Hello ${name}`;",
+    "}",
+    "",
+  ].join("\n"),
+};
+
+const at = (
+  eid: string,
+  name: string,
+  line: number,
+  col: number,
+  endLine: number,
+  area: number,
+): ElementRecord => ({
+  ...element(
+    eid,
+    { x: 0, y: 0, w: area, h: 1 },
+    { file: "src/components/auth-form.tsx", startLine: line, endLine },
+  ),
+  name: name.slice(0, 80),
+  source: {
+    file: "src/components/auth-form.tsx",
+    startLine: line,
+    col,
+    endLine,
+    openTagEndLine: line,
+  },
+});
+
+const authScreen = (journey: string, path: string, row: ElementRecord, span: ElementRecord) =>
+  screen(journey, path, [
+    at(`${journey}-form`, `Sign in${span.name ?? ""}${LONG_NOTICE}`, 7, 5, 22, 5000),
+    at(`${journey}-h1`, "Sign in to the app", 8, 7, 8, 100),
+    row,
+    span,
+    at(`${journey}-footer`, LONG_NOTICE, 19, 7, 21, 2000),
+    {
+      ...element(
+        `${journey}-status`,
+        { x: 0, y: 0, w: 50, h: 1 },
+        { file: "src/components/status.tsx", startLine: 4, endLine: 4 },
+      ),
+      name: "All done here",
+    },
+  ]);
+
+const AUTH_SCREENS: ReadonlyArray<LinkableScreen> = [
+  authScreen(
+    "sign_in",
+    "/sign-in",
+    at("in-row", "New here? Open an account today", 11, 9, 13, 400),
+    at("in-span", "New here? Open an account today", 12, 11, 12, 200),
+  ),
+  authScreen(
+    "sign_up",
+    "/sign-up",
+    at("up-row", "Already have an account?", 15, 9, 17, 400),
+    at("up-span", "Already have an account?", 16, 11, 16, 200),
+  ),
+];
+
+const linkCopy = () => runLinker(makeFixture(COPY_BASE, COPY_HEAD), undefined, AUTH_SCREENS);
+const copyImpact = (
+  result: { impacts: ReadonlyArray<BackendImpact>; hunks: ReadonlyArray<VisualHunk> },
+  line: number,
+) => impactFor(result, "src/lib/copy.ts", line);
+
+describe("direct evidence", () => {
+  it.effect("links a member only to the element whose own span renders it", () =>
+    Effect.gen(function* () {
+      const prompt = copyImpact(yield* linkCopy(), 4);
+      assert.strictEqual(prompt.symbol, "COPY.signIn.prompt");
+      assert.deepStrictEqual(screensOf(prompt), ["sign_in"]);
+      assert.deepStrictEqual(
+        prompt.surfaces.flatMap((surface) => (surface.eid === null ? [] : [surface.eid])),
+        ["in-span"],
+      );
+    }),
+  );
+
+  it.effect("links nothing for a string that renders only in an uncaptured state", () =>
+    Effect.gen(function* () {
+      const intro = copyImpact(yield* linkCopy(), 10);
+      assert.deepStrictEqual(intro.surfaces, []);
+      assert.strictEqual(intro.unlinked, "no-element-shows-change");
+    }),
+  );
+
+  it.effect("links nothing for a value used only in document.title or a data attribute", () =>
+    Effect.gen(function* () {
+      const result = yield* linkCopy();
+      for (const line of [12, 14]) {
+        const impact = copyImpact(result, line);
+        assert.deepStrictEqual(impact.surfaces, []);
+        assert.strictEqual(impact.unlinked, "no-element-shows-change");
+      }
+    }),
+  );
+
+  it.effect("links a long string to its element even though the element name is truncated", () =>
+    Effect.gen(function* () {
+      const notice = copyImpact(yield* linkCopy(), 16);
+      assert.deepStrictEqual(screensOf(notice), ["sign_in", "sign_up"]);
+      assert.deepStrictEqual(
+        notice.surfaces
+          .flatMap((surface) => (surface.eid === null ? [] : [surface.eid]))
+          .toSorted(),
+        ["sign_in-footer", "sign_up-footer"],
+      );
+    }),
+  );
 });

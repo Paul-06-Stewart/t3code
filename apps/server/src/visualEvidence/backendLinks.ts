@@ -4,7 +4,6 @@ import type {
   BackendImpactSurface,
   BackendUnlinkedReason,
   CapturedRequest,
-  ElementId,
   ElementRecord,
   JourneyId,
   StepId,
@@ -24,11 +23,12 @@ import {
   type ModuleInfo,
   type PathAlias,
 } from "./backendModules.ts";
+import { blankComments, lineStarts, renderedBy } from "./jsxSpans.ts";
 import type { ChangeBlock, LineRange } from "./visualDiffCore.ts";
 
 const MEMBER_KEY = /^\s*["']?([A-Za-z_$][\w$]*)["']?\??\s*:/;
-const MEMBER_CONTINUATION = /^(?:["'`]|[}\])]+[,;]?$|\/\/)/;
-const STRING_LITERAL = /"([^"\\\n]{6,120})"|'([^'\\\n]{6,120})'|`([^`\\\n$]{6,120})`/g;
+const MEMBER_CONTINUATION = /^(?:["'`]|[}\])]+[,;]?$|\/\/|\/\*|\*)/;
+const PARENT_KEY = /^\s*["']?([A-Za-z_$][\w$]*)["']?\??\s*:\s*\{\s*$/;
 const COLLECTING_TAGS = new Set(["input", "textarea", "select", "form", "option"]);
 const COLLECTING_ROLES = new Set([
   "textbox",
@@ -42,14 +42,11 @@ const COLLECTING_ROLES = new Set([
   "listbox",
 ]);
 const MAX_MEMBERS = 8;
-const MAX_LITERALS = 12;
 const MAX_SURFACES_PER_SCREEN = 3;
 const MAX_CHAIN = 8;
 const MAX_ENTRIES = 12;
 const HUB_IMPORTERS = 20;
-const TEXT_TIER_DISTANCE = 1;
-const TEXT_SHARE = 0.8;
-const DIRECT_PAGE_DISTANCE = 1;
+const SHOWN_CONFIDENCE = 0.9;
 const BOUNDARY_STEM =
   /(?:^|[-_.])(?:layout|shell|providers?|loading|template|context|error|not-found)$/i;
 const SINK_WORDS = new Set([
@@ -82,6 +79,7 @@ const isBoundary = (file: string): boolean => {
 /** Every module at one commit, with edges from a module to the modules that use it. */
 export interface Program {
   readonly modules: ReadonlyMap<string, ModuleInfo>;
+  readonly sources: ReadonlyMap<string, string>;
   readonly importers: ReadonlyMap<
     string,
     ReadonlyArray<{ readonly importer: string; readonly binding: ModuleImport }>
@@ -137,7 +135,7 @@ export const buildProgram = (input: {
     }
   }
   const hubs = new Set([...usage].filter(([, count]) => count > HUB_IMPORTERS).map(([key]) => key));
-  return { modules, importers, callers, patterns, hubs };
+  return { modules, sources: input.sources, importers, callers, patterns, hubs };
 };
 
 interface FileReach {
@@ -156,6 +154,8 @@ interface Seed {
   readonly file: string;
   readonly locals: ReadonlyArray<string>;
   readonly members: ReadonlyArray<string>;
+  readonly paths: ReadonlyArray<ReadonlyArray<string>>;
+  readonly named: ReadonlyArray<string>;
 }
 
 const closeOver = (info: ModuleInfo, locals: Set<string>, sealed: ReadonlySet<string>) => {
@@ -307,49 +307,80 @@ const seedOf = (
 ): Seed | null => {
   const file = block.head === null ? block.baseFile : block.file;
   const info = program.modules.get(block.file);
-  const touched =
-    block.head !== null && info !== undefined
-      ? overlapping(info, block.head)
-      : block.base !== null
-        ? overlapping(
-            baseModules.get(block.baseFile) ?? {
-              declarations: [],
-              imports: [],
-              exports: new Map(),
-            },
-            block.base,
-          )
-        : [];
+  const baseInfo = baseModules.get(block.baseFile);
+  const head = block.head !== null && info !== undefined ? overlapping(info, block.head) : [];
+  const base =
+    block.base !== null && baseInfo !== undefined ? overlapping(baseInfo, block.base) : [];
+  const touched = block.head !== null && info !== undefined ? head : base;
   if (info === undefined) return null;
   if (touched.length === 0) {
-    return { file, locals: info.declarations.map((d) => d.name), members: [] };
+    return {
+      file,
+      locals: info.declarations.map((d) => d.name),
+      members: [],
+      paths: [],
+      named: [],
+    };
   }
-  return { file, locals: touched.map((d) => d.name), members: memberEdits(block) };
+  const locals = touched.map((d) => d.name);
+  const { members, paths } = memberEdits(block, head, base);
+  return { file, locals, members, paths, named: members.length > 0 ? [] : locals };
+};
+
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+const keyPath = (
+  declarations: ReadonlyArray<Declaration>,
+  line: number,
+): ReadonlyArray<string> | null => {
+  const declaration = declarations.find((d) => d.start <= line && line <= d.end);
+  if (declaration === undefined) return null;
+  const lines = declaration.text.split("\n");
+  const index = line - declaration.start;
+  const key = MEMBER_KEY.exec(lines[index] ?? "")?.[1];
+  if (key === undefined) return null;
+  const path = [key];
+  let indent = indentOf(lines[index]!);
+  for (let i = index - 1; i > 0 && indent > 0; i--) {
+    const text = lines[i]!;
+    if (text.trim() === "" || indentOf(text) >= indent) continue;
+    const parent = PARENT_KEY.exec(text)?.[1];
+    if (parent === undefined) return null;
+    path.unshift(parent);
+    indent = indentOf(text);
+  }
+  return [declaration.name, ...path];
 };
 
 /** Object keys a hunk edits, when every changed line is a member or the rest of one. */
-const memberEdits = (block: ChangeBlock): ReadonlyArray<string> => {
+const memberEdits = (
+  block: ChangeBlock,
+  head: ReadonlyArray<Declaration>,
+  base: ReadonlyArray<Declaration>,
+): { members: ReadonlyArray<string>; paths: ReadonlyArray<ReadonlyArray<string>> } => {
   const members = new Set<string>();
-  for (const line of [...block.headText, ...block.baseText]) {
-    const trimmed = line.trim();
-    if (trimmed === "" || MEMBER_CONTINUATION.test(trimmed)) continue;
-    const key = MEMBER_KEY.exec(line)?.[1];
-    if (key === undefined) return [];
-    members.add(key);
-  }
-  return [...members].slice(0, MAX_MEMBERS);
-};
-
-const hunkLiterals = (block: ChangeBlock): ReadonlyArray<string> => {
-  const out = new Set<string>();
-  for (const line of block.headText) {
-    for (const match of line.matchAll(STRING_LITERAL)) {
-      const text = (match[1] ?? match[2] ?? match[3] ?? "").trim();
-      if (/\s/.test(text) && /[A-Za-z]{3}/.test(text)) out.add(text);
-      if (out.size >= MAX_LITERALS) return [...out];
+  const paths = new Map<string, ReadonlyArray<string>>();
+  const sides = [
+    { lines: block.headText, range: block.head, declarations: head },
+    { lines: block.baseText, range: block.base, declarations: base },
+  ];
+  for (const side of sides) {
+    for (let index = 0; index < side.lines.length; index++) {
+      const line = side.lines[index]!;
+      const trimmed = line.trim();
+      if (trimmed === "" || MEMBER_CONTINUATION.test(trimmed)) continue;
+      const key = MEMBER_KEY.exec(line)?.[1];
+      if (key === undefined) return { members: [], paths: [] };
+      members.add(key);
+      const path =
+        side.range === null ? null : keyPath(side.declarations, side.range.start + index);
+      if (path !== null) paths.set(path.join("."), path);
     }
   }
-  return [...out];
+  return {
+    members: [...members].slice(0, MAX_MEMBERS),
+    paths: [...paths.values()].slice(0, MAX_MEMBERS),
+  };
 };
 
 /**
@@ -440,73 +471,147 @@ const unlinkedFor = (file: string): BackendUnlinkedReason | null => {
   return null;
 };
 
-const inAffected = (
+const accessPattern = (segments: ReadonlyArray<string>) =>
+  new RegExp(
+    `(?<![\\w$.])${segments.map((segment) => segment.replace(/\$/g, "\\$")).join("\\s*\\??\\.\\s*")}(?![\\w$])`,
+  );
+
+const referencesOf = (
   program: Program,
   reach: Reach,
-  span: ElementRecord["source"],
-): { file: string; distance: number } | null => {
-  if (span === null || isBoundary(span.file)) return null;
-  const state = reach.get(span.file);
-  const info = program.modules.get(span.file);
-  if (state === undefined || info === undefined) return null;
-  const inside = info.declarations.some(
-    (d) => state.locals.has(d.name) && d.start <= span.startLine && span.startLine <= d.end,
-  );
-  return inside ? { file: span.file, distance: state.distance } : null;
+  seed: Seed,
+): ReadonlyMap<string, RegExp[]> => {
+  const out = new Map<string, RegExp[]>();
+  if (seed.paths.length === 0 && seed.named.length === 0) return out;
+  const carriers = new Map<string, RegExp[]>();
+  const carry = (file: string, root: ReadonlyArray<string>, name: string, exact: boolean) => {
+    const list = carriers.get(file) ?? [];
+    if (seed.paths.length > 0 && exact) {
+      for (const path of seed.paths) {
+        if (path[0] === name) list.push(accessPattern([...root, ...path.slice(1)]));
+      }
+    } else {
+      list.push(accessPattern(root));
+    }
+    carriers.set(file, list);
+  };
+  for (const local of seed.locals) carry(seed.file, [local], local, true);
+  for (const [upstream, state] of reach) {
+    const info = program.modules.get(upstream);
+    for (const { importer, binding } of program.importers.get(upstream) ?? []) {
+      if (!reach.has(importer) || isTestFile(importer)) continue;
+      const roots = [
+        ...binding.names.map((pair) => ({ imported: pair.imported, root: [pair.local] })),
+        ...(binding.namespace === null
+          ? []
+          : [...state.exported].map((name) => ({
+              imported: name,
+              root: [binding.namespace!, name],
+            }))),
+      ];
+      for (const { imported, root } of roots) {
+        if (imported === "*" || !state.exported.has(imported)) continue;
+        const local = upstream === seed.file ? info?.exports.get(imported) : undefined;
+        const fromSeed = local !== undefined && seed.locals.includes(local);
+        const forwarded = upstream !== seed.file && state.passthrough.has(imported);
+        carry(importer, root, fromSeed ? local : imported, fromSeed || forwarded);
+      }
+    }
+  }
+  for (const [file, patterns] of carriers) {
+    if (patterns.length === 0) continue;
+    const declarations = (program.modules.get(file)?.declarations ?? []).map((declaration) => ({
+      name: declaration.name,
+      text: withoutComments(declaration.text),
+    }));
+    const derived = new Set<string>();
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const declaration of declarations) {
+        if (derived.has(declaration.name)) continue;
+        if (
+          patterns.some((pattern) => pattern.test(declaration.text)) ||
+          [...derived].some((name) => mentions(declaration.text, name))
+        ) {
+          derived.add(declaration.name);
+          grew = true;
+        }
+      }
+    }
+    out.set(file, [...patterns, ...[...derived].map((name) => accessPattern([name]))]);
+  }
+  return out;
+};
+
+interface PreparedSource {
+  readonly text: string;
+  readonly starts: ReadonlyArray<number>;
+}
+
+const prepared = new WeakMap<Program, Map<string, PreparedSource | null>>();
+
+const preparedSource = (program: Program, file: string): PreparedSource | null => {
+  const cache = prepared.get(program) ?? new Map<string, PreparedSource | null>();
+  prepared.set(program, cache);
+  if (cache.has(file)) return cache.get(file)!;
+  const source = program.sources.get(file);
+  const result =
+    source === undefined ? null : { text: blankComments(source), starts: lineStarts(source) };
+  cache.set(file, result);
+  return result;
+};
+
+const openingAt = (source: PreparedSource, span: NonNullable<ElementRecord["source"]>) => {
+  const lineStart = source.starts[span.startLine - 1];
+  if (lineStart === undefined) return null;
+  const lineEnd = source.starts[span.startLine] ?? source.text.length;
+  const at = source.text.indexOf("<", lineStart + Math.max(0, span.col - 1));
+  return at >= 0 && at < lineEnd ? at : null;
 };
 
 const pickElements = (
   program: Program,
   reach: Reach,
+  references: ReadonlyMap<string, ReadonlyArray<RegExp>>,
   elements: ReadonlyArray<ElementRecord>,
-  literals: ReadonlyArray<string>,
-  entryFile: string,
-): ReadonlyArray<{ element: ElementRecord; file: string; distance: number; text: boolean }> => {
-  const byText = elements
-    .filter((element) => {
-      const name = element.name;
-      return (
-        name !== null &&
-        literals.some(
-          (literal) => name.includes(literal) && literal.length >= name.trim().length * TEXT_SHARE,
-        ) &&
-        [element.source, ...element.calls].some(
-          (span) =>
-            span !== null && (reach.get(span.file)?.distance ?? Infinity) <= TEXT_TIER_DISTANCE,
-        )
-      );
-    })
-    .toSorted((a, b) => area(a) - area(b))
-    .slice(0, MAX_SURFACES_PER_SCREEN);
-  if (byText.length > 0) {
-    return byText.map((element) => ({
-      element,
-      file: element.source?.file ?? entryFile,
-      distance: 0,
-      text: true,
-    }));
-  }
-  const best = new Map<string, { element: ElementRecord; distance: number }>();
+): ReadonlyArray<{ element: ElementRecord; file: string; line: number; distance: number }> => {
+  if (references.size === 0) return [];
+  const hits = new Map<string, ReadonlyArray<number>>();
+  const hitsIn = (file: string, source: PreparedSource) => {
+    const cached = hits.get(file);
+    if (cached !== undefined) return cached;
+    const offsets = (references.get(file) ?? []).flatMap((pattern) =>
+      [...source.text.matchAll(new RegExp(pattern.source, "g"))].map((match) => match.index),
+    );
+    hits.set(file, offsets);
+    return offsets;
+  };
+  const picks: Array<{ element: ElementRecord; file: string; line: number; distance: number }> = [];
   for (const element of elements) {
     for (const span of [element.source, ...element.calls]) {
-      const hit = inAffected(program, reach, span);
-      if (hit === null || hit.file === entryFile) continue;
-      const current = best.get(hit.file);
-      if (current === undefined || area(element) > area(current.element)) {
-        best.set(hit.file, { element, distance: hit.distance });
-      }
+      if (span === null || !references.has(span.file)) continue;
+      const source = preparedSource(program, span.file);
+      if (source === null) continue;
+      const start = openingAt(source, span);
+      if (start === null) continue;
+      const end = source.starts[span.endLine] ?? source.text.length;
+      const shown = hitsIn(span.file, source).some(
+        (offset) => start <= offset && offset < end && renderedBy(source.text, start, offset),
+      );
+      if (!shown) continue;
+      picks.push({
+        element,
+        file: span.file,
+        line: span.startLine,
+        distance: reach.get(span.file)?.distance ?? 0,
+      });
+      break;
     }
   }
-  const seen = new Set<ElementId>();
-  return [...best]
-    .toSorted(([, a], [, b]) => a.distance - b.distance || area(b.element) - area(a.element))
-    .filter(([, pick]) => {
-      if (seen.has(pick.element.eid)) return false;
-      seen.add(pick.element.eid);
-      return true;
-    })
-    .slice(0, MAX_SURFACES_PER_SCREEN)
-    .map(([file, pick]) => ({ ...pick, file, text: false }));
+  return picks
+    .toSorted((a, b) => a.distance - b.distance || area(a.element) - area(b.element))
+    .slice(0, MAX_SURFACES_PER_SCREEN);
 };
 
 const reachedEntries = (reach: Reach): ReadonlyArray<BackendEntry> =>
@@ -545,12 +650,17 @@ export const linkBackendHunks = (input: {
     const symbol =
       seed === null
         ? (file.split("/").at(-1) ?? file)
-        : seed.members.length > 0
-          ? seed.members
+        : seed.paths.length > 0
+          ? seed.paths
               .slice(0, 3)
-              .map((member) => `${seed.locals[0]}.${member}`)
+              .map((path) => path.join("."))
               .join(", ")
-          : seed.locals.slice(0, 3).join(", ");
+          : seed.members.length > 0
+            ? seed.members
+                .slice(0, 3)
+                .map((member) => `${seed.locals[0]}.${member}`)
+                .join(", ")
+            : seed.locals.slice(0, 3).join(", ");
     if (feedsSideEffect(program.modules.get(block.file), block)) {
       impacts.push({
         hunkId: block.hunkId,
@@ -596,8 +706,12 @@ export const linkBackendHunks = (input: {
         entries = reachedEntries(reach);
       }
     }
-    const literals = hunkLiterals(block);
+    const references =
+      seed === null || via === "llm"
+        ? new Map<string, RegExp[]>()
+        : referencesOf(program, reach, seed);
     const surfaces: BackendImpactSurface[] = [];
+    let onScreen = false;
     for (const screen of input.screens) {
       const handler = entries
         .filter((entry) => entry.kind === "route-handler")
@@ -610,21 +724,17 @@ export const linkBackendHunks = (input: {
       const routed = entries.find(
         (entry) => entry.kind === "page" && routeMatches(entry.route, screen.path, false),
       );
-      const picks = pickElements(
-        program,
-        reach,
-        screen.elements,
-        literals,
-        handler?.entry.file ?? routed?.file ?? "",
-      );
-      const shown = picks.filter((pick) => pick.text);
-      const page =
-        routed !== undefined &&
-        (picks.length > 0 || reach.get(routed.file)!.distance <= DIRECT_PAGE_DISTANCE)
-          ? routed
-          : undefined;
+      onScreen ||=
+        routed !== undefined ||
+        screen.elements.some((element) =>
+          [element.source, ...element.calls].some(
+            (span) => span !== null && reach.has(span.file) && !isBoundary(span.file),
+          ),
+        );
+      const picks = pickElements(program, reach, references, screen.elements);
+      const page = routed !== undefined && (picks.length > 0 || via === "llm") ? routed : undefined;
       const entry = handler?.entry ?? page;
-      if (entry === undefined && shown.length === 0) continue;
+      if (entry === undefined && picks.length === 0) continue;
       const requested = handler !== undefined;
       const observed = requested || picks.length > 0;
       const locator = {
@@ -644,12 +754,12 @@ export const linkBackendHunks = (input: {
           reason: requested
             ? `The screen requested ${entry.route}, served by ${entry.file}.`
             : observed
-              ? `${entry.file} renders this screen, and the screen shows code that uses the change.`
+              ? `${entry.file} renders this screen, and an element on it shows the change.`
               : `${entry.file} renders this screen and uses the change, but none of it was captured.`,
           chain: chainTo(reach, entry.file),
         });
       }
-      for (const pick of entry === undefined ? shown : picks) {
+      for (const pick of picks) {
         surfaces.push({
           ...locator,
           stepId: screen.stepId,
@@ -657,10 +767,8 @@ export const linkBackendHunks = (input: {
           role: roleOf(pick.element),
           eid: pick.element.eid,
           rect: pick.element.rect,
-          confidence: pick.text ? 0.9 : confidenceAt(base, pick.distance),
-          reason: pick.text
-            ? "Shows text the change adds."
-            : `Rendered by ${pick.file}, which uses the changed code.`,
+          confidence: confidenceAt(SHOWN_CONFIDENCE, pick.distance),
+          reason: `Renders ${symbol} at ${pick.file}:${pick.line}.`,
           chain: chainTo(reach, pick.file),
         });
       }
@@ -668,11 +776,13 @@ export const linkBackendHunks = (input: {
     const unlinked: BackendUnlinkedReason | null =
       surfaces.length > 0
         ? null
-        : shared
-          ? "reaches-shared-layout-only"
-          : entries.length > 0
-            ? "no-step-calls-endpoint"
-            : "no-endpoint-reached";
+        : onScreen
+          ? "no-element-shows-change"
+          : shared
+            ? "reaches-shared-layout-only"
+            : entries.length > 0
+              ? "no-step-calls-endpoint"
+              : "no-endpoint-reached";
     impacts.push({
       hunkId: block.hunkId,
       symbol,

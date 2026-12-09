@@ -79,6 +79,7 @@ export const linkBackendFromGit = Effect.fn("VisualDiffService.linkBackend")(fun
       blocks: input.blocks,
       program: {
         modules: new Map(),
+        sources: new Map(),
         importers: new Map(),
         callers: new Map(),
         patterns: new Map(),
