@@ -1,0 +1,12 @@
+#!/bin/sh
+# verify-twenty builds the front with `npx nx build twenty-front`. When the untracked vite wrapper exists, pass it to
+# vite as --config so the source stamps are injected without editing a tracked file. Every other call passes through.
+self=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf %s "$PATH" | awk -v RS=: -v ORS=: -v s="$self" '$0 != s' | sed 's/:$//')
+export PATH
+wrapper="$PWD/packages/twenty-front/vd.vite.config.ts"
+if [ "$1" = nx ] && [ "$2" = build ] && [ "$3" = twenty-front ] && [ -f "$wrapper" ]; then
+  shift 3
+  exec npx nx build twenty-front "$@" --config "$wrapper"
+fi
+exec npx "$@"

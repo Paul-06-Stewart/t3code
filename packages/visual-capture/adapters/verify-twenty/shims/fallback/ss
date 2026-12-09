@@ -1,0 +1,7 @@
+#!/bin/sh
+# macOS stand-in for `ss -Hltnp sport = :PORT`, which verify-twenty uses for port ownership. Emits pid=N lines like Linux ss.
+port=$(echo "$*" | sed -n 's/.*sport = :\([0-9]*\).*/\1/p')
+[ -z "$port" ] && exit 0
+for p in $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | sort -u); do
+  echo "LISTEN 0 511 *:$port *:* users:((\"node\",pid=$p,fd=0))"
+done
