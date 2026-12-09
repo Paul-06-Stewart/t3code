@@ -24,6 +24,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { linkBackendFromGit } from "./backendLinkSources.ts";
+import type { LinkableScreen } from "./backendLinks.ts";
 import * as CommitCaptions from "./CommitCaptions.ts";
 import * as EvidenceStore from "./EvidenceStore.ts";
 import {
@@ -72,6 +74,24 @@ type Bundle = EvidenceStore.StoredBundle["bundle"];
 
 const stepsOf = (bundle: Bundle | undefined, journeyId: string) =>
   bundle?.journeys.find((journey) => journey.journeyId === journeyId)?.steps ?? [];
+
+const screensOf = (
+  bundle: Bundle,
+  indexes: ReadonlyMap<VisualBlobRef, StepElementIndex>,
+): ReadonlyArray<LinkableScreen> =>
+  bundle.journeys.flatMap((journey) => {
+    const step = journey.steps[0];
+    if (step === undefined) return [];
+    return [
+      {
+        journeyId: journey.journeyId,
+        stepId: step.stepId,
+        path: step.url.replace(/^[a-z]+:\/\/[^/]+/i, "") || "/",
+        requests: journey.steps.flatMap((each) => each.requests),
+        elements: indexes.get(step.elements)?.elements ?? [],
+      },
+    ];
+  });
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -304,6 +324,29 @@ export const make = Effect.gen(function* () {
       ),
     }));
 
+    const impacts = yield* linkBackendFromGit({
+      base: input.base,
+      head: input.head,
+      blocks,
+      screens: screensOf(headBundle, indexes),
+      run: (args, maxOutputBytes, stdin) =>
+        git
+          .execute({
+            operation: "VisualDiffService.backendLinks",
+            cwd: input.cwd,
+            args,
+            ...(stdin === undefined ? {} : { stdin }),
+            maxOutputBytes,
+            appendTruncationMarker: true,
+            timeoutMs: 60_000,
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.map((out) => (out.exitCode === 0 ? out.stdout : null)),
+            Effect.orElseSucceed(() => null),
+          ),
+    });
+
     return {
       base: input.base,
       head: input.head,
@@ -313,7 +356,7 @@ export const make = Effect.gen(function* () {
       links: allLinks,
       unlinkedHunks: explainUnlinked(blocks, allLinks, renderedFiles),
       surfaces: headBundle.surfaces,
-      impacts: [],
+      impacts,
     } satisfies VisualDiffResult;
   });
 
