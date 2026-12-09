@@ -50,6 +50,7 @@ export const SourceVia = Schema.Literals([
   "call-stamp",
   "css-class",
   "runtime-network",
+  "import-graph",
   "llm",
 ]);
 export type SourceVia = typeof SourceVia.Type;
@@ -248,6 +249,22 @@ export const JourneyDiff = Schema.Struct({
 });
 export type JourneyDiff = typeof JourneyDiff.Type;
 
+/** A file the framework serves: a page or layout renders a screen, a route handler answers requests. */
+export const BackendEntry = Schema.Struct({
+  kind: Schema.Literals(["page", "layout", "route-handler"]),
+  file: RepoPath,
+  route: VisualText,
+});
+export type BackendEntry = typeof BackendEntry.Type;
+
+export const BackendUnlinkedReason = Schema.Literals([
+  "test-only",
+  "not-app-code",
+  "no-endpoint-reached",
+  "no-step-calls-endpoint",
+]);
+export type BackendUnlinkedReason = typeof BackendUnlinkedReason.Type;
+
 export const BackendImpactSurface = Schema.Struct({
   role: Schema.Literals(["collects", "displays"]),
   journeyId: Schema.NullOr(JourneyId),
@@ -257,6 +274,10 @@ export const BackendImpactSurface = Schema.Struct({
   via: SourceVia,
   observed: Schema.Boolean,
   reason: VisualText,
+  route: Schema.optional(VisualText),
+  rect: Schema.optional(VisualRect),
+  /** Files from the changed code to the served entry, nearest first. */
+  chain: Schema.optional(Schema.Array(RepoPath)),
 });
 export type BackendImpactSurface = typeof BackendImpactSurface.Type;
 
@@ -264,6 +285,9 @@ export const BackendImpact = Schema.Struct({
   hunkId: HunkId,
   symbol: VisualText,
   surfaces: Schema.Array(BackendImpactSurface),
+  entries: Schema.optional(Schema.Array(BackendEntry)),
+  /** Set when `surfaces` is empty, to say why nothing on screen links to the hunk. */
+  unlinked: Schema.optional(BackendUnlinkedReason),
 });
 export type BackendImpact = typeof BackendImpact.Type;
 
