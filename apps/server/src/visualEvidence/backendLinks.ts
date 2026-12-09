@@ -73,7 +73,7 @@ const SINK_WORDS = new Set([
  * Layouts, shells, providers and loading boundaries wrap every screen below them, so reaching one says
  * nothing about which screen shows the change. The walk records them but never continues past them.
  */
-export const isBoundary = (file: string): boolean => {
+const isBoundary = (file: string): boolean => {
   if (entryOf(file)?.kind === "layout") return true;
   const stem = (file.split("/").at(-1) ?? file).replace(/\.[cm]?[jt]sx?$/, "");
   return BOUNDARY_STEM.test(stem);
