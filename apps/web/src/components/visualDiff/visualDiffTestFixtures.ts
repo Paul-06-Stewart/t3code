@@ -17,6 +17,7 @@ export function fixtureBlobUrl(ref: VisualBlobRef): string {
 
 const FIXTURE_HUNK_EXPLAINED = "hunk-role-select";
 export const FIXTURE_HUNK_LOGIC = "hunk-profile-nickname";
+export const FIXTURE_HUNK_EMAIL = "hunk-welcome-email";
 export const FIXTURE_REGION_EXPLAINED = "region-role-select";
 export const FIXTURE_REGION_UNEXPLAINED = "region-footer";
 
@@ -119,6 +120,14 @@ export const readyFixture = Schema.decodeSync(VisualDiffStatus)({
         end: 4,
         kind: "logic",
       },
+      {
+        hunkId: FIXTURE_HUNK_EMAIL,
+        file: "src/server/mailer.ts",
+        side: "head",
+        start: 3,
+        end: 3,
+        kind: "logic",
+      },
     ],
     links: [
       {
@@ -185,9 +194,15 @@ export const readyFixture = Schema.decodeSync(VisualDiffStatus)({
             confidence: 0.35,
             via: "import-graph",
             observed: false,
-            reason: "Reached through app/invite/layout.tsx",
+            reason: "Reached through app/invite/page.tsx",
           },
         ],
+      },
+      {
+        hunkId: FIXTURE_HUNK_EMAIL,
+        symbol: "sendWelcome.body",
+        surfaces: [],
+        unlinked: "server-only-side-effect",
       },
     ],
   },

@@ -103,6 +103,19 @@ describe("VisualDiffPanel", () => {
       .toHaveAttribute("aria-current", "step");
   });
 
+  it("collapses logic hunks that show on no screen, one line each with the reason", async () => {
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    const toggle = screen.getByRole("button", { name: "1 logic change shows on no screen" });
+    await expect.element(toggle).toBeVisible();
+    await expect.element(screen.getByTestId("unlinked-impact-row")).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    const row = screen.getByTestId("unlinked-impact-row");
+    await expect.element(row.getByText("sendWelcome.body")).toBeVisible();
+    await expect.element(row.getByText("server side effect, never shown")).toBeVisible();
+  });
+
   it("shows the capture command when bundles are missing", async () => {
     await using screen = await render(
       <VisualDiffPanel status={missingBundlesFixture} resolveBlobUrl={fixtureBlobUrl} />,

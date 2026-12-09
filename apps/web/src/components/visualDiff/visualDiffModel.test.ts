@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { createHunkLookup, hunkImpacts } from "./visualDiffModel";
-import { FIXTURE_HUNK_LOGIC, readyFixture } from "./visualDiffTestFixtures";
+import { createHunkLookup, hunkImpacts, logicImpacts } from "./visualDiffModel";
+import { FIXTURE_HUNK_EMAIL, FIXTURE_HUNK_LOGIC, readyFixture } from "./visualDiffTestFixtures";
 
 const result = readyFixture._tag === "Ready" ? readyFixture.result : null;
 
@@ -31,6 +31,19 @@ describe("hunkImpacts", () => {
             elements: 0,
           },
         ],
+      },
+    ]);
+  });
+
+  it("keeps unlinked logic hunks with their reason", () => {
+    const { linked, unlinked } = logicImpacts(result!);
+    expect(linked.map((impact) => impact.hunkId)).toEqual([FIXTURE_HUNK_LOGIC]);
+    expect(unlinked).toEqual([
+      {
+        hunkId: FIXTURE_HUNK_EMAIL,
+        file: "src/server/mailer.ts",
+        symbol: "sendWelcome.body",
+        reason: "server-only-side-effect",
       },
     ]);
   });

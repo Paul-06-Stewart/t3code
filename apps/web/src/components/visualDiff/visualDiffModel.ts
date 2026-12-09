@@ -1,4 +1,5 @@
 import type {
+  BackendUnlinkedReason,
   ChangedRegion,
   HunkId,
   HunkLink,
@@ -117,6 +118,36 @@ export interface HunkImpact {
   readonly symbol: string;
   readonly screens: ReadonlyArray<ImpactScreen>;
   readonly observed: number;
+}
+
+export interface UnlinkedImpact {
+  readonly hunkId: HunkId;
+  readonly file: string;
+  readonly symbol: string;
+  readonly reason: BackendUnlinkedReason;
+}
+
+/** Logic hunks split into those that link to screens and those that say why they do not. */
+export function logicImpacts(result: VisualDiffResult): {
+  readonly linked: ReadonlyArray<HunkImpact>;
+  readonly unlinked: ReadonlyArray<UnlinkedImpact>;
+} {
+  const fileByHunk = new Map(result.hunks.map((hunk) => [hunk.hunkId, hunk.file]));
+  const linked = hunkImpacts(result);
+  const linkedIds = new Set(linked.map((impact) => impact.hunkId));
+  const unlinked = result.impacts.flatMap((impact) =>
+    linkedIds.has(impact.hunkId)
+      ? []
+      : [
+          {
+            hunkId: impact.hunkId,
+            file: fileByHunk.get(impact.hunkId) ?? "",
+            symbol: impact.symbol,
+            reason: impact.unlinked ?? "no-step-calls-endpoint",
+          },
+        ],
+  );
+  return { linked, unlinked };
 }
 
 export function hunkImpacts(result: VisualDiffResult): ReadonlyArray<HunkImpact> {

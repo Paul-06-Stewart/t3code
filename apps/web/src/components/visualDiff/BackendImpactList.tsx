@@ -1,9 +1,12 @@
-import type { HunkId } from "@t3tools/contracts";
+import type { BackendUnlinkedReason, HunkId } from "@t3tools/contracts";
 import { part, plural, T, useGT, Var } from "gt-react";
+import { ChevronRightIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { cn } from "~/lib/utils";
-import type { HunkImpact, ImpactScreen } from "./visualDiffModel";
+import type { HunkImpact, ImpactScreen, UnlinkedImpact } from "./visualDiffModel";
 
 function ImpactSummary(props: { readonly impact: HunkImpact }) {
   const gt = useGT();
@@ -142,5 +145,71 @@ export function HunkImpactCard(props: { readonly impact: HunkImpact }) {
       </div>
       <ImpactScreenNames impact={props.impact} />
     </div>
+  );
+}
+
+function UnlinkedReasonLabel(props: { readonly reason: BackendUnlinkedReason }) {
+  switch (props.reason) {
+    case "test-only":
+      return <T>test only</T>;
+    case "not-app-code":
+      return <T>not app code</T>;
+    case "no-endpoint-reached":
+      return <T>no page or endpoint uses it</T>;
+    case "no-step-calls-endpoint":
+      return <T>no captured screen uses it</T>;
+    case "reaches-shared-layout-only":
+      return <T>reaches only a shared layout</T>;
+    case "server-only-side-effect":
+      return <T>server side effect, never shown</T>;
+  }
+}
+
+export function UnlinkedImpactList(props: {
+  readonly impacts: ReadonlyArray<UnlinkedImpact>;
+  readonly onHover: (hunkId: HunkId | null) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const count = props.impacts.length;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground">
+        <ChevronRightIcon
+          className={cn("size-3.5 transition-transform", open && "rotate-90")}
+          aria-hidden
+        />
+        {gt`${plural(
+          { count },
+          {
+            one: part`${{ count }} logic change shows on no screen`,
+            other: part`${{ count }} logic changes show on no screen`,
+          },
+        )}`}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ol className="flex flex-col pt-1 ps-4.5 text-xs">
+          {props.impacts.map((impact) => (
+            <li
+              key={impact.hunkId}
+              data-testid="unlinked-impact-row"
+              className="flex min-w-0 items-center gap-2"
+              onPointerEnter={() => props.onHover(impact.hunkId)}
+              onPointerLeave={() => props.onHover(null)}
+            >
+              {impact.symbol === impact.file ? null : (
+                <span className="max-w-1/2 shrink-0 truncate font-mono">{impact.symbol}</span>
+              )}
+              <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                {impact.file}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                <UnlinkedReasonLabel reason={impact.reason} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
