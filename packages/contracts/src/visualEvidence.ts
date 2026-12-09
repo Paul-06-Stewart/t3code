@@ -264,6 +264,7 @@ export const BackendUnlinkedReason = Schema.Literals([
   "no-step-calls-endpoint",
   "reaches-shared-layout-only",
   "server-only-side-effect",
+  "no-element-shows-change",
 ]);
 export type BackendUnlinkedReason = typeof BackendUnlinkedReason.Type;
 

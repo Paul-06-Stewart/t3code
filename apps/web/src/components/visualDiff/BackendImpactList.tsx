@@ -162,6 +162,8 @@ function UnlinkedReasonLabel(props: { readonly reason: BackendUnlinkedReason }) 
       return <T>reaches only a shared layout</T>;
     case "server-only-side-effect":
       return <T>server side effect, never shown</T>;
+    case "no-element-shows-change":
+      return <T>no captured element shows it</T>;
   }
 }
 
