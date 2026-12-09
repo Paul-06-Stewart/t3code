@@ -110,6 +110,8 @@ export const StepCapture = Schema.Struct({
   elements: VisualBlobRef,
   fixedRects: Schema.Array(VisualRect),
   requests: Schema.Array(CapturedRequest),
+  /** Page regions whose pixels differed between two captures of this same step; diffs ignore them. */
+  volatileRects: Schema.optional(Schema.Array(VisualRect)),
 });
 export type StepCapture = typeof StepCapture.Type;
 
@@ -222,12 +224,18 @@ export const StepImages = Schema.Struct({
 export type StepImages = typeof StepImages.Type;
 
 export const StepDiff = Schema.Union([
-  Schema.TaggedStruct("Unchanged", { stepId: StepId, title: VisualText, images: StepImages }),
+  Schema.TaggedStruct("Unchanged", {
+    stepId: StepId,
+    title: VisualText,
+    images: StepImages,
+    volatile: Schema.optional(Schema.Array(VisualRect)),
+  }),
   Schema.TaggedStruct("Changed", {
     stepId: StepId,
     title: VisualText,
     images: StepImages,
     regions: Schema.Array(ChangedRegion),
+    volatile: Schema.optional(Schema.Array(VisualRect)),
   }),
   Schema.TaggedStruct("Added", { stepId: StepId, title: VisualText, images: StepImages }),
   Schema.TaggedStruct("Removed", { stepId: StepId, title: VisualText, images: StepImages }),

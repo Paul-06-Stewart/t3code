@@ -47,3 +47,7 @@ Journeys are read from `.cursor/skills/verify-twenty/features/journeys`. Add mor
 - The front build gets the source-stamp plugin through an untracked `vd.vite.config.ts` and an `npx` shim, so no tracked crm file changes.
 - A `NODE_OPTIONS` preload records the element index and requests at every step screenshot, and keeps server ports inside `--port-range` (default 4130-4149).
 - Run it on a node that has docker and the harness prerequisites. A failing journey still produces a bundle with its steps up to the failure.
+
+## Stable captures
+
+Before each screenshot the capture freezes motion (zero-duration animations and transitions, finished or cancelled Web Animations, paused media, hidden framework dev overlays, no caret) and waits for fonts, image decoding, network idle and two animation frames. It then takes the screenshot twice, 400 ms apart. Cells that differ between the two shots are stored on the step as optional `volatileRects`, and the server ignores them when diffing. Set `VD_STORE_ROOT` to write bundles and blobs to a scratch store instead of `<git-common-dir>/t3-visual`.

@@ -11,8 +11,10 @@ export interface EvidenceStore {
   readonly root: string;
 }
 
-/** `<git-common-dir>/t3-visual`, shared by every worktree of the repository. */
+/** `<git-common-dir>/t3-visual`, shared by every worktree of the repository; `VD_STORE_ROOT` overrides it. */
 export function openStore(repo: string): EvidenceStore {
+  const override = process.env.VD_STORE_ROOT;
+  if (override) return { root: NodePath.resolve(override) };
   const common = NodeChildProcess.execFileSync(
     "git",
     ["-C", repo, "rev-parse", "--git-common-dir"],

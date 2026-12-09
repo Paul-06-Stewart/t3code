@@ -574,7 +574,7 @@ interface RowAlignment {
   readonly removed: ReadonlyArray<readonly [number, number]>;
 }
 
-const hashRows = (image: PngImage): Uint32Array => {
+const hashRows = (image: PngImage, ignore: ReadonlyArray<VisualRect> = []): Uint32Array => {
   const words = new Uint32Array(
     image.data.buffer,
     image.data.byteOffset,
@@ -585,7 +585,8 @@ const hashRows = (image: PngImage): Uint32Array => {
     let hash = 2166136261;
     const offset = y * image.width;
     for (let x = 0; x < image.width; x++) {
-      hash = Math.imul(hash ^ (words[offset + x] ?? 0), 16777619);
+      const masked = ignore.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+      hash = Math.imul(hash ^ (masked ? 0 : (words[offset + x] ?? 0)), 16777619);
     }
     hashes[y] = hash >>> 0;
   }
@@ -679,12 +680,21 @@ export const alignRows = (base: Uint32Array, head: Uint32Array): RowAlignment =>
   return { map, removed: runsOf(removed.sort((a, b) => a - b)) };
 };
 
+const NOISE_CHANNEL_DELTA = 2;
+
 const MAX_DELTA = 35215 * COLOR_THRESHOLD * COLOR_THRESHOLD;
 
 const blend = (channel: number, alpha: number) => 255 + ((channel - 255) * alpha) / 255;
 
 /** Perceptual pixel difference in YIQ space, the metric pixelmatch uses, without its antialias pass. */
 const pixelsDiffer = (a: Uint8Array, ai: number, b: Uint8Array, bi: number): boolean => {
+  if (
+    Math.abs((a[ai] ?? 255) - (b[bi] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 1] ?? 255) - (b[bi + 1] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 2] ?? 255) - (b[bi + 2] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 3] ?? 255) - (b[bi + 3] ?? 255)) <= NOISE_CHANNEL_DELTA
+  )
+    return false;
   const aa = a[ai + 3] ?? 255;
   const ba = b[bi + 3] ?? 255;
   const ar = blend(a[ai] ?? 255, aa);
@@ -744,14 +754,20 @@ const clusterCells = (
  * Pixel-diffs two screenshots in head coordinates. Equal widths get row alignment first.
  * Changed pixels bin into 24px cells; neighbouring busy cells flood-fill into regions.
  */
-export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
+export const diffScreens = (
+  base: PngImage,
+  head: PngImage,
+  ignore: ReadonlyArray<VisualRect> = [],
+): ScreenDiff => {
+  const ignored = (x: number, y: number) =>
+    ignore.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
   const aligned = base.width === head.width;
   const width = aligned ? head.width : Math.max(base.width, head.width);
   const height = aligned ? head.height : Math.max(base.height, head.height);
   const cellsWide = Math.ceil(width / REGION_CELL);
   const cellsHigh = Math.ceil(height / REGION_CELL);
   const counts = new Uint32Array(cellsWide * cellsHigh);
-  const alignment = aligned ? alignRows(hashRows(base), hashRows(head)) : null;
+  const alignment = aligned ? alignRows(hashRows(base, ignore), hashRows(head, ignore)) : null;
   const baseWords = new Uint32Array(
     base.data.buffer,
     base.data.byteOffset,
@@ -776,7 +792,7 @@ export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
         const bi = baseRow * width + x;
         const hi = y * width + x;
         if (baseWords[bi] === headWords[hi]) continue;
-        if (pixelsDiffer(base.data, bi * 4, head.data, hi * 4)) {
+        if (pixelsDiffer(base.data, bi * 4, head.data, hi * 4) && !ignored(x, y)) {
           counts[cellRow + ((x / REGION_CELL) | 0)]!++;
           changed++;
         }
@@ -796,7 +812,7 @@ export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
               inHead ? head.data : WHITE,
               inHead ? (y * head.width + x) * 4 : 0,
             );
-      if (differs) {
+      if (differs && !ignored(x, y)) {
         counts[cellRow + ((x / REGION_CELL) | 0)]!++;
         changed++;
       }
@@ -857,10 +873,7 @@ export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
   }
   regions.sort((a, b) => b.pixels - a.pixels);
   const identical =
-    changed === 0 &&
-    regions.length === 0 &&
-    base.width === head.width &&
-    base.height === head.height;
+    regions.length === 0 && base.width === head.width && base.height === head.height;
   return { changedPixels: changed, identical, regions };
 };
 
