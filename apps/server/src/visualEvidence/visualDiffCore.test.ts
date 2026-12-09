@@ -367,4 +367,26 @@ describe("summarizeVisualDiff", () => {
     assert.deepStrictEqual(summary.hunks.unlinkedByReason, { "comment-only": 1 });
     assert.deepStrictEqual(summary.journeys[0]?.changedSteps, []);
   });
+
+  it("counts a logic hunk by its backend impact instead of as plain logic", () => {
+    const [linked, unlinked] = parsePatch(PATCH).map((block) => block.hunkId);
+    const summary = summarizeVisualDiff({
+      base: "b",
+      head: "h",
+      hunks: [{ hunkId: linked }, { hunkId: unlinked }],
+      links: [],
+      unlinkedHunks: [
+        { hunkId: linked, reason: "logic" },
+        { hunkId: unlinked, reason: "logic" },
+      ],
+      surfaces: [],
+      impacts: [
+        { hunkId: linked, symbol: "a", surfaces: [{}] },
+        { hunkId: unlinked, symbol: "b", surfaces: [], unlinked: "server-only-side-effect" },
+      ],
+      journeys: [],
+    } as never);
+    assert.strictEqual(summary.hunks.linked, 1);
+    assert.deepStrictEqual(summary.hunks.unlinkedByReason, { "server-only-side-effect": 1 });
+  });
 });

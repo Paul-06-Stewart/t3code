@@ -31,9 +31,34 @@ const BASE_FILES: Record<string, string> = {
   "src/db/schema.ts": ["export const users = {", '  email: text("email"),', "};", ""].join("\n"),
   "src/server/profile.ts": [
     'import { users } from "@/db/schema";',
+    'import { sendWelcome } from "./mailer";',
     "",
     "export function getProfile() {",
+    "  sendWelcome();",
     "  return { email: users.email };",
+    "}",
+    "",
+  ].join("\n"),
+  "src/server/mailer.ts": [
+    "export function sendWelcome() {",
+    "  return enqueueEmail({",
+    '    body: "Welcome aboard, glad you are here",',
+    "  });",
+    "}",
+    "",
+  ].join("\n"),
+  "src/lib/brand.ts": "export const BRAND = {\n  maxWidth: 960,\n};\n",
+  "src/components/app-shell.tsx": [
+    'import { BRAND } from "@/lib/brand";',
+    "export function AppShell({ children }) {",
+    "  return <main style={{ maxWidth: BRAND.maxWidth }}>{children}</main>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/app/layout.tsx": [
+    'import { AppShell } from "@/components/app-shell";',
+    "export default function Layout({ children }) {",
+    "  return <AppShell>{children}</AppShell>;",
     "}",
     "",
   ].join("\n"),
@@ -95,12 +120,23 @@ const HEAD_EDITS: Record<string, string> = {
   ].join("\n"),
   "src/server/profile.ts": [
     'import { users } from "@/db/schema";',
+    'import { sendWelcome } from "./mailer";',
     "",
     "export function getProfile() {",
+    "  sendWelcome();",
     "  return { email: users.email, nickname: users.nickname };",
     "}",
     "",
   ].join("\n"),
+  "src/server/mailer.ts": [
+    "export function sendWelcome() {",
+    "  return enqueueEmail({",
+    '    body: "Welcome aboard, we are glad you are here",',
+    "  });",
+    "}",
+    "",
+  ].join("\n"),
+  "src/lib/brand.ts": "export const BRAND = {\n  maxWidth: 1200,\n};\n",
   "src/components/settings-form.tsx": [
     'import { users } from "@/db/schema";',
     "export function SettingsForm() {",
@@ -126,17 +162,26 @@ const withTag = (record: ElementRecord, tag: string, role: string | null): Eleme
   role,
 });
 
+const SHELL = element(
+  "shell",
+  { x: 0, y: 0, w: 1440, h: 900 },
+  { file: "src/components/app-shell.tsx", startLine: 3, endLine: 3 },
+);
+
 const screen = (
   journey: string,
   path: string,
   elements: ReadonlyArray<ElementRecord>,
-  requests: LinkableScreen["requests"] = [],
+  requests: ReadonlyArray<{ readonly step: string; readonly path: string }> = [],
 ): LinkableScreen => ({
   journeyId: JourneyId.make(journey),
   stepId: StepId.make("1440x900-light"),
   path,
-  requests,
-  elements,
+  requests: requests.map((request) => ({
+    stepId: StepId.make(request.step),
+    request: { method: "GET", path: request.path, operation: null, responseKeys: [] },
+  })),
+  elements: [SHELL, ...elements],
 });
 
 const SCREENS: ReadonlyArray<LinkableScreen> = [
@@ -154,7 +199,7 @@ const SCREENS: ReadonlyArray<LinkableScreen> = [
         },
       ),
     ],
-    [{ method: "GET", path: "/api/profile", operation: null, responseKeys: ["email"] }],
+    [{ step: "390x844-light", path: "/api/profile" }],
   ),
   screen("settings", "/settings", [
     withTag(
@@ -252,6 +297,10 @@ describe("backend links", () => {
         assert.strictEqual(shows?.role, "displays");
         assert.strictEqual(shows?.observed, true);
         assert.strictEqual(shows?.via, "runtime-network");
+        const requested = schema.surfaces.find(
+          (surface) => surface.journeyId === "profile" && surface.eid === null,
+        );
+        assert.strictEqual(requested?.stepId, "390x844-light");
         const settingsScreen = schema.surfaces.find(
           (surface) => surface.journeyId === "settings" && surface.eid === null,
         );
@@ -290,6 +339,29 @@ describe("backend links", () => {
           impact !== undefined && (impact.surfaces.length > 0 || impact.unlinked !== undefined),
         );
       }
+    }),
+  );
+});
+
+describe("noise", () => {
+  it.effect("never links a change that only reaches a shared layout or shell", () =>
+    Effect.gen(function* () {
+      const result = yield* runLinker(makeFixture());
+      const brand = impactFor(result, "src/lib/brand.ts");
+      assert.deepStrictEqual(brand.surfaces, []);
+      assert.strictEqual(brand.unlinked, "reaches-shared-layout-only");
+      for (const impact of result.impacts) {
+        assert.isFalse(impact.surfaces.some((surface) => surface.eid === "shell"));
+      }
+    }),
+  );
+
+  it.effect("never links an email body, even when a captured screen calls its route", () =>
+    Effect.gen(function* () {
+      const result = yield* runLinker(makeFixture());
+      const mail = impactFor(result, "src/server/mailer.ts");
+      assert.deepStrictEqual(mail.surfaces, []);
+      assert.strictEqual(mail.unlinked, "server-only-side-effect");
     }),
   );
 });

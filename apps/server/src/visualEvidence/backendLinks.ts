@@ -47,6 +47,36 @@ const MAX_SURFACES_PER_SCREEN = 3;
 const MAX_CHAIN = 8;
 const MAX_ENTRIES = 12;
 const HUB_IMPORTERS = 20;
+const TEXT_TIER_DISTANCE = 1;
+const DIRECT_PAGE_DISTANCE = 1;
+const BOUNDARY_STEM =
+  /(?:^|[-_.])(?:layout|shell|providers?|loading|template|context|error|not-found)$/i;
+const SINK_WORDS = new Set([
+  "email",
+  "emails",
+  "mail",
+  "mailer",
+  "sms",
+  "notify",
+  "notification",
+  "notifications",
+  "enqueue",
+  "log",
+  "logger",
+  "audit",
+  "telemetry",
+  "webhook",
+]);
+
+/**
+ * Layouts, shells, providers and loading boundaries wrap every screen below them, so reaching one says
+ * nothing about which screen shows the change. The walk records them but never continues past them.
+ */
+export const isBoundary = (file: string): boolean => {
+  if (entryOf(file)?.kind === "layout") return true;
+  const stem = (file.split("/").at(-1) ?? file).replace(/\.[cm]?[jt]sx?$/, "");
+  return BOUNDARY_STEM.test(stem);
+};
 
 /** Every module at one commit, with edges from a module to the modules that use it. */
 export interface Program {
@@ -184,7 +214,7 @@ const propagate = (program: Program, seed: Seed): Reach => {
     reach.set(file, state);
     closeOver(info, state.locals, state.sealed);
     for (const name of exportedOf(info, state)) state.exported.add(name);
-    if (state.exported.size > before) queue.push(file);
+    if (state.exported.size > before && (file === seed.file || !isBoundary(file))) queue.push(file);
   };
 
   const step = (file: string, members: ReadonlyArray<string>) => {
@@ -317,12 +347,15 @@ const hunkLiterals = (block: ChangeBlock): ReadonlyArray<string> => {
   return [...out];
 };
 
-/** One captured screen: the first step of a journey, with what the browser recorded there. */
+/**
+ * One captured screen: a journey, the step whose elements stand for it, and the requests each of its
+ * steps recorded.
+ */
 export interface LinkableScreen {
   readonly journeyId: JourneyId;
   readonly stepId: StepId;
   readonly path: string;
-  readonly requests: ReadonlyArray<CapturedRequest>;
+  readonly requests: ReadonlyArray<{ readonly stepId: StepId; readonly request: CapturedRequest }>;
   readonly elements: ReadonlyArray<ElementRecord>;
 }
 
@@ -358,6 +391,44 @@ const area = (element: ElementRecord) => element.rect.w * element.rect.h;
 const confidenceAt = (base: number, distance: number) =>
   Math.max(0.2, Math.round((base - 0.05 * distance) * 100) / 100);
 
+const calleeWords = (callee: string) =>
+  callee
+    .split(".")
+    .flatMap((part) => part.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_]+/))
+    .map((word) => word.toLowerCase());
+
+/** The function called by the nearest call that encloses `line` of a declaration, if any. */
+const enclosingCallee = (declaration: Declaration, line: number): string | null => {
+  const text = declaration.text
+    .split("\n")
+    .slice(0, Math.max(0, line - declaration.start))
+    .join("\n");
+  let depth = 0;
+  for (let at = text.length - 1; at >= 0; at--) {
+    const char = text[at]!;
+    if (char === ")" || char === "}" || char === "]") depth++;
+    else if (char === "{" || char === "[") depth = Math.max(0, depth - 1);
+    else if (char === "(") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      return /([A-Za-z_$][\w$.]*)\s*$/.exec(text.slice(0, at))?.[1] ?? null;
+    }
+  }
+  return null;
+};
+
+/** True when every changed line feeds a call that sends or records data instead of returning it. */
+const feedsSideEffect = (info: ModuleInfo | undefined, block: ChangeBlock): boolean => {
+  if (info === undefined || block.head === null) return false;
+  const touched = overlapping(info, block.head);
+  if (touched.length !== 1) return false;
+  const callee = enclosingCallee(touched[0]!, block.head.start);
+  if (callee === null) return false;
+  return callee.startsWith("console.") || calleeWords(callee).some((word) => SINK_WORDS.has(word));
+};
+
 const unlinkedFor = (file: string): BackendUnlinkedReason | null => {
   if (isTestFile(file)) return "test-only";
   if (!CODE_FILE.test(file)) return "not-app-code";
@@ -369,7 +440,7 @@ const inAffected = (
   reach: Reach,
   span: ElementRecord["source"],
 ): { file: string; distance: number } | null => {
-  if (span === null) return null;
+  if (span === null || isBoundary(span.file)) return null;
   const state = reach.get(span.file);
   const info = program.modules.get(span.file);
   if (state === undefined || info === undefined) return null;
@@ -392,7 +463,10 @@ const pickElements = (
       return (
         name !== null &&
         literals.some((literal) => name.includes(literal)) &&
-        [element.source, ...element.calls].some((span) => span !== null && reach.has(span.file))
+        [element.source, ...element.calls].some(
+          (span) =>
+            span !== null && (reach.get(span.file)?.distance ?? Infinity) <= TEXT_TIER_DISTANCE,
+        )
       );
     })
     .toSorted((a, b) => area(a) - area(b))
@@ -431,13 +505,16 @@ const pickElements = (
 const reachedEntries = (reach: Reach): ReadonlyArray<BackendEntry> =>
   [...reach.keys()]
     .map(entryOf)
-    .filter((entry): entry is BackendEntry => entry !== null)
+    .filter((entry): entry is BackendEntry => entry !== null && entry.kind !== "layout")
     .toSorted((a, b) => reach.get(a.file)!.distance - reach.get(b.file)!.distance);
 
+const reachesBoundary = (reach: Reach, seedFile: string) =>
+  [...reach.keys()].some((file) => file !== seedFile && isBoundary(file));
+
 /**
- * Links each logic hunk to the screens its code can reach: declaration by declaration through the
- * modules that use it, to the pages and layouts that render a captured route and the route handlers a
- * captured screen requested.
+ * Links each logic hunk to the screens that show it, by direct evidence only: the screen's own page
+ * module uses the changed code, a request the screen made reaches a route handler that uses it, or a
+ * captured element shows text the hunk adds. Reaching a layout, shell or provider is not evidence.
  */
 export const linkBackendHunks = (input: {
   readonly blocks: ReadonlyArray<ChangeBlock>;
@@ -467,6 +544,15 @@ export const linkBackendHunks = (input: {
               .map((member) => `${seed.locals[0]}.${member}`)
               .join(", ")
           : seed.locals.slice(0, 3).join(", ");
+    if (feedsSideEffect(program.modules.get(block.file), block)) {
+      impacts.push({
+        hunkId: block.hunkId,
+        symbol,
+        surfaces: [],
+        unlinked: "server-only-side-effect",
+      });
+      continue;
+    }
     let base = seed !== null && seed.locals.length > 0 ? 0.8 : 0.5;
     let via: BackendImpactSurface["via"] = "import-graph";
     let reach: Reach = new Map();
@@ -476,10 +562,11 @@ export const linkBackendHunks = (input: {
       cache.set(key, reach);
     }
     let entries = reachedEntries(reach);
-    if (entries.length === 0 && input.oracle !== undefined) {
+    const shared = seed !== null && reachesBoundary(reach, seed.file);
+    if (entries.length === 0 && !shared && input.oracle !== undefined) {
       const all = [...program.modules.keys()]
         .map(entryOf)
-        .filter((entry): entry is BackendEntry => entry !== null);
+        .filter((entry): entry is BackendEntry => entry !== null && entry.kind !== "layout");
       const suggested = input.oracle
         .suggest({ file, text: [...block.headText, ...block.baseText], entries: all })
         .filter((suggestion) => all.some((entry) => entry.file === suggestion.file));
@@ -502,51 +589,64 @@ export const linkBackendHunks = (input: {
         entries = reachedEntries(reach);
       }
     }
-    if (entries.length === 0) {
-      impacts.push({ hunkId: block.hunkId, symbol, surfaces: [], unlinked: "no-endpoint-reached" });
-      continue;
-    }
     const literals = hunkLiterals(block);
     const surfaces: BackendImpactSurface[] = [];
     for (const screen of input.screens) {
-      const handler = entries.find(
-        (entry) =>
-          entry.kind === "route-handler" &&
-          screen.requests.some((request) => routeMatches(entry.route, request.path, false)),
+      const handler = entries
+        .filter((entry) => entry.kind === "route-handler")
+        .flatMap((entry) => {
+          const hit = screen.requests.find(({ request }) =>
+            routeMatches(entry.route, request.path, false),
+          );
+          return hit === undefined ? [] : [{ entry, stepId: hit.stepId }];
+        })[0];
+      const routed = entries.find(
+        (entry) => entry.kind === "page" && routeMatches(entry.route, screen.path, false),
       );
-      const page = entries.find(
-        (entry) =>
-          entry.kind !== "route-handler" &&
-          routeMatches(entry.route, screen.path, entry.kind === "layout"),
+      const picks = pickElements(
+        program,
+        reach,
+        screen.elements,
+        literals,
+        handler?.entry.file ?? routed?.file ?? "",
       );
-      const entry = handler ?? page;
-      if (entry === undefined) continue;
-      const picks = pickElements(program, reach, screen.elements, literals, entry.file);
+      const shown = picks.filter((pick) => pick.text);
+      const page =
+        routed !== undefined &&
+        (picks.length > 0 || reach.get(routed.file)!.distance <= DIRECT_PAGE_DISTANCE)
+          ? routed
+          : undefined;
+      const entry = handler?.entry ?? page;
+      if (entry === undefined && shown.length === 0) continue;
       const requested = handler !== undefined;
       const observed = requested || picks.length > 0;
       const locator = {
         journeyId: screen.journeyId,
-        stepId: screen.stepId,
-        route: entry.route,
+        stepId: handler?.stepId ?? screen.stepId,
         via: requested ? ("runtime-network" as const) : via,
         observed,
       };
-      const distance = reach.get(entry.file)!.distance;
-      surfaces.push({
-        ...locator,
-        role: "displays",
-        eid: null,
-        confidence: requested ? 0.85 : confidenceAt(observed ? base : base / 2, distance),
-        reason: requested
-          ? `The screen requested ${entry.route}, served by ${entry.file}.`
-          : observed
-            ? `${entry.file} renders this screen, and the screen shows code that uses the change.`
-            : `${entry.file} can render code that uses the change, but none of it was captured on this screen.`,
-        chain: chainTo(reach, entry.file),
-      });
-      for (const pick of picks) {
+      if (entry !== undefined) {
+        const distance = reach.get(entry.file)!.distance;
         surfaces.push({
           ...locator,
+          route: entry.route,
+          role: "displays",
+          eid: null,
+          confidence: requested ? 0.85 : confidenceAt(observed ? base : base / 2, distance),
+          reason: requested
+            ? `The screen requested ${entry.route}, served by ${entry.file}.`
+            : observed
+              ? `${entry.file} renders this screen, and the screen shows code that uses the change.`
+              : `${entry.file} renders this screen and uses the change, but none of it was captured.`,
+          chain: chainTo(reach, entry.file),
+        });
+      }
+      for (const pick of entry === undefined ? shown : picks) {
+        surfaces.push({
+          ...locator,
+          stepId: screen.stepId,
+          ...(entry === undefined ? {} : { route: entry.route }),
           role: roleOf(pick.element),
           eid: pick.element.eid,
           rect: pick.element.rect,
@@ -558,12 +658,20 @@ export const linkBackendHunks = (input: {
         });
       }
     }
+    const unlinked: BackendUnlinkedReason | null =
+      surfaces.length > 0
+        ? null
+        : shared
+          ? "reaches-shared-layout-only"
+          : entries.length > 0
+            ? "no-step-calls-endpoint"
+            : "no-endpoint-reached";
     impacts.push({
       hunkId: block.hunkId,
       symbol,
       surfaces: surfaces.toSorted((a, b) => Number(b.observed) - Number(a.observed)),
-      entries: entries.slice(0, MAX_ENTRIES),
-      ...(surfaces.length === 0 ? { unlinked: "no-step-calls-endpoint" as const } : {}),
+      ...(entries.length === 0 ? {} : { entries: entries.slice(0, MAX_ENTRIES) }),
+      ...(unlinked === null ? {} : { unlinked }),
     });
   }
   return impacts;

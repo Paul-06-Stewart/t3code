@@ -925,17 +925,23 @@ export interface VisualDiffSummary {
 
 /** A compact read for agents: counts and the steps that differ, never pixels or rects. */
 export const summarizeVisualDiff = (result: VisualDiffResult): VisualDiffSummary => {
+  const impacts = new Map(result.impacts.map((impact) => [impact.hunkId, impact]));
   const unlinkedByReason: Record<string, number> = {};
+  let unlinked = 0;
   for (const entry of result.unlinkedHunks) {
-    unlinkedByReason[entry.reason] = (unlinkedByReason[entry.reason] ?? 0) + 1;
+    const impact = impacts.get(entry.hunkId);
+    if (impact !== undefined && impact.surfaces.length > 0) continue;
+    const reason = impact?.unlinked ?? entry.reason;
+    unlinkedByReason[reason] = (unlinkedByReason[reason] ?? 0) + 1;
+    unlinked++;
   }
   return {
     base: result.base,
     head: result.head,
     hunks: {
       total: result.hunks.length,
-      linked: result.hunks.length - result.unlinkedHunks.length,
-      unlinked: result.unlinkedHunks.length,
+      linked: result.hunks.length - unlinked,
+      unlinked,
       unlinkedByReason,
     },
     links: result.links.length,

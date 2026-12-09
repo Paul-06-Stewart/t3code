@@ -75,23 +75,29 @@ type Bundle = EvidenceStore.StoredBundle["bundle"];
 const stepsOf = (bundle: Bundle | undefined, journeyId: string) =>
   bundle?.journeys.find((journey) => journey.journeyId === journeyId)?.steps ?? [];
 
+/** One screen per distinct picture: journeys that redirect to the same page count once. */
 const screensOf = (
   bundle: Bundle,
   indexes: ReadonlyMap<VisualBlobRef, StepElementIndex>,
-): ReadonlyArray<LinkableScreen> =>
-  bundle.journeys.flatMap((journey) => {
+): ReadonlyArray<LinkableScreen> => {
+  const pictures = new Set<string>();
+  return bundle.journeys.flatMap((journey) => {
     const step = journey.steps[0];
-    if (step === undefined) return [];
+    if (step === undefined || pictures.has(step.pixelHash)) return [];
+    pictures.add(step.pixelHash);
     return [
       {
         journeyId: journey.journeyId,
         stepId: step.stepId,
         path: step.url.replace(/^[a-z]+:\/\/[^/]+/i, "") || "/",
-        requests: journey.steps.flatMap((each) => each.requests),
+        requests: journey.steps.flatMap((each) =>
+          each.requests.map((request) => ({ stepId: each.stepId, request })),
+        ),
         elements: indexes.get(step.elements)?.elements ?? [],
       },
     ];
   });
+};
 
 /** @public */
 export const make = Effect.gen(function* () {
