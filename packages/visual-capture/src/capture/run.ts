@@ -125,7 +125,6 @@ export async function runCapture(
           await page.evaluate(() => document.fonts.ready);
           await page.waitForTimeout(800);
 
-          let first = true;
           let cdp: CDPSession | null = null;
           for (const scheme of options.schemes) {
             if (scheme === "dark") {
@@ -156,9 +155,8 @@ export async function runCapture(
               aria,
               elements: putBlob(store, encodeIndex(elements)),
               fixedRects: raw.fixedRects,
-              requests: first ? await requests() : [],
+              requests: await requests(),
             });
-            first = false;
 
             const inChanged = elements.filter(
               (el) => el.source && options.changedFiles.has(el.source.file),
@@ -226,12 +224,19 @@ export async function runCapture(
   };
 }
 
+const MAX_REQUESTS_PER_STEP = 50;
+const UNTRACKED_PATH =
+  /^\/(?:_next|__nextjs)|\.(?:svg|png|jpe?g|gif|webp|avif|ico|css|js|mjs|map|woff2?|ttf)$/i;
+
+/** Records fetch and XHR requests, server actions included; each call returns those since the last. */
 function trackRequests(page: Page): () => Promise<StepOut["requests"]> {
-  const pending: Array<Promise<StepOut["requests"][number] | null>> = [];
+  let pending: Array<Promise<StepOut["requests"][number]>> = [];
   page.on("response", (response) => {
     const request = response.request();
     const type = request.resourceType();
-    if ((type !== "fetch" && type !== "xhr") || pending.length >= 50) return;
+    if (type !== "fetch" && type !== "xhr") return;
+    const path = new URL(request.url()).pathname;
+    if (UNTRACKED_PATH.test(path) || pending.length >= MAX_REQUESTS_PER_STEP) return;
     pending.push(
       (async () => {
         let responseKeys: string[] = [];
@@ -243,9 +248,10 @@ function trackRequests(page: Page): () => Promise<StepOut["requests"]> {
               responseKeys = Object.keys(sample).slice(0, 40);
           }
         } catch {}
-        let operation: string | null = null;
+        const action = request.headers()["next-action"];
+        let operation: string | null = action ? `next-action:${action}` : null;
         try {
-          const post = request.postData();
+          const post = operation === null ? request.postData() : null;
           const parsed: unknown = post ? JSON.parse(post) : null;
           if (
             parsed &&
@@ -255,17 +261,15 @@ function trackRequests(page: Page): () => Promise<StepOut["requests"]> {
           )
             operation = parsed.operationName;
         } catch {}
-        return {
-          method: request.method(),
-          path: new URL(request.url()).pathname,
-          operation,
-          responseKeys,
-        };
+        return { method: request.method(), path, operation, responseKeys };
       })(),
     );
   });
-  return async () =>
-    (await Promise.all(pending)).filter((r): r is NonNullable<typeof r> => r !== null);
+  return async () => {
+    const batch = pending;
+    pending = [];
+    return Promise.all(batch);
+  };
 }
 
 async function openCdp(ctx: BrowserContext, page: Page): Promise<CDPSession> {
