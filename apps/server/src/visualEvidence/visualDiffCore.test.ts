@@ -286,6 +286,20 @@ describe("diffScreens", () => {
     assert.strictEqual(diff.changedPixels, 100);
   });
 
+  it("treats a one level rasterization wobble as no change", async () => {
+    const base = await solid(80, 80, () => [151, 189, 235, 255]);
+    const head = await solid(80, 80, () => [152, 190, 236, 255]);
+    assert.isTrue(diffScreens(base, head).identical);
+  });
+
+  it("treats a few stray differing pixels below the region floor as no change", async () => {
+    const base = await solid(80, 80);
+    const head = await solid(80, 80, (x, y) =>
+      inRect(x, y, { x: 10, y: 10, w: 3, h: 1 }) ? [0, 0, 0, 255] : undefined,
+    );
+    assert.isTrue(diffScreens(base, head).identical);
+  });
+
   it("still reports a one pixel wide color change on an otherwise stable page", async () => {
     const base = await solid(80, 80, (x, y) =>
       inRect(x, y, { x: 10, y: 10, w: 30, h: 1 }) ? [20, 20, 20, 255] : undefined,

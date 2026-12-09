@@ -680,12 +680,21 @@ export const alignRows = (base: Uint32Array, head: Uint32Array): RowAlignment =>
   return { map, removed: runsOf(removed.sort((a, b) => a - b)) };
 };
 
+const NOISE_CHANNEL_DELTA = 2;
+
 const MAX_DELTA = 35215 * COLOR_THRESHOLD * COLOR_THRESHOLD;
 
 const blend = (channel: number, alpha: number) => 255 + ((channel - 255) * alpha) / 255;
 
 /** Perceptual pixel difference in YIQ space, the metric pixelmatch uses, without its antialias pass. */
 const pixelsDiffer = (a: Uint8Array, ai: number, b: Uint8Array, bi: number): boolean => {
+  if (
+    Math.abs((a[ai] ?? 255) - (b[bi] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 1] ?? 255) - (b[bi + 1] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 2] ?? 255) - (b[bi + 2] ?? 255)) <= NOISE_CHANNEL_DELTA &&
+    Math.abs((a[ai + 3] ?? 255) - (b[bi + 3] ?? 255)) <= NOISE_CHANNEL_DELTA
+  )
+    return false;
   const aa = a[ai + 3] ?? 255;
   const ba = b[bi + 3] ?? 255;
   const ar = blend(a[ai] ?? 255, aa);
@@ -864,10 +873,7 @@ export const diffScreens = (
   }
   regions.sort((a, b) => b.pixels - a.pixels);
   const identical =
-    changed === 0 &&
-    regions.length === 0 &&
-    base.width === head.width &&
-    base.height === head.height;
+    regions.length === 0 && base.width === head.width && base.height === head.height;
   return { changedPixels: changed, identical, regions };
 };
 
