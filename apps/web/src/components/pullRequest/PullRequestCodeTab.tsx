@@ -116,6 +116,11 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { ChatMarkdownAssetImage } from "../chat/ChatMarkdownMedia";
 import { DiffPanelLoadingState } from "../DiffPanelShell";
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "../DiffWorkerPoolProvider";
+import { Badge } from "~/components/ui/badge";
+import { readHoveredDiffLine } from "../visualDiff/diffLineHover";
+import { useVisualDiffSelectionStore } from "../visualDiff/visualDiffSelectionStore";
+import { createHunkLookup } from "../visualDiff/visualDiffModel";
+import { useVisualDiffResult } from "../visualDiff/useVisualDiffResult";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
 import { DiffFileTree } from "../diffs/DiffFileTree";
 import { getDiffHeaderFileKey } from "../diffs/diffHeaderClick";
@@ -1252,6 +1257,10 @@ function PullRequestCodeTab({
     );
   };
 
+  const visualDiff = useVisualDiffResult(environmentId, detail);
+  const hunkLookup = visualDiff === null ? null : createHunkLookup(visualDiff);
+  const hoverHunk = useVisualDiffSelectionStore((state) => state.hoverHunk);
+
   const renderHeaderMetadata = (item: CodeViewItem<ReviewAnnotationGroup>) => {
     if (item.type !== "diff") return null;
     let { additions, deletions } = sourceFileStats.get(item.id) ?? getDiffLineStat([item.fileDiff]);
@@ -1260,18 +1269,32 @@ function PullRequestCodeTab({
       const withheld = omittedFileStats.get(path);
       if (withheld) ({ additions, deletions } = withheld);
     }
+    const uiRegions = hunkLookup?.linkedCount(path) ?? 0;
     return (
-      <FileViewedToggle
-        fileKey={item.id}
-        path={path}
-        stat={
-          <PullRequestDiffStat
-            additions={additions}
-            deletions={deletions}
-            className="font-mono text-2xs"
-          />
-        }
-      />
+      <>
+        {uiRegions === 0 ? null : (
+          <Badge variant="info" size="sm" className="mr-1">
+            {gt`${plural(
+              { count: uiRegions },
+              {
+                one: part`${{ count: uiRegions }} UI region`,
+                other: part`${{ count: uiRegions }} UI regions`,
+              },
+            )}`}
+          </Badge>
+        )}
+        <FileViewedToggle
+          fileKey={item.id}
+          path={path}
+          stat={
+            <PullRequestDiffStat
+              additions={additions}
+              deletions={deletions}
+              className="font-mono text-2xs"
+            />
+          }
+        />
+      </>
     );
   };
 
@@ -2102,6 +2125,15 @@ function PullRequestCodeTab({
         <div
           className="relative min-h-0 min-w-0 flex-1"
           aria-keyshortcuts="Space Shift+Space"
+          onPointerOver={
+            hunkLookup === null
+              ? undefined
+              : (event) => {
+                  const hit = readHoveredDiffLine(event.nativeEvent);
+                  hoverHunk(hit === null ? null : hunkLookup.hunkAt(hit.file, hit.sides, hit.line));
+                }
+          }
+          onPointerLeave={hunkLookup === null ? undefined : () => hoverHunk(null)}
           onWheelCapture={codeViewReveal.cancel}
           onTouchStartCapture={codeViewReveal.cancel}
           onPointerDownCapture={codeViewReveal.cancel}
