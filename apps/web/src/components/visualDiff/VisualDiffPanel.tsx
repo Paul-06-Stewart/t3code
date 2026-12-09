@@ -19,6 +19,7 @@ import { VisualAppearancesView, VisualStatesView } from "./VisualSurfaceViews";
 import { VisualStepImage, type ImageBox } from "./VisualStepImage";
 import { useVisualDiffSelectionStore } from "./visualDiffSelectionStore";
 import {
+  groupJourneys,
   journeyStatus,
   firstInterestingStep,
   highlightedLinks,
@@ -86,43 +87,71 @@ function JourneyRail(props: {
   readonly onSelectStep: (step: StepDiff) => void;
 }) {
   const gt = useGT();
+  const groups = groupJourneys(props.journeys);
+  const list = (journeys: ReadonlyArray<JourneyDiff>) => (
+    <ul className="flex flex-col gap-0.5">
+      {journeys.map((journey) => {
+        const selected = journey.journeyId === props.journey?.journeyId;
+        const status = journeyStatus(journey);
+        return (
+          <li key={journey.journeyId}>
+            <button
+              type="button"
+              aria-current={selected ? "true" : undefined}
+              data-affected={journey.affected ? "true" : "false"}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent",
+                selected && "bg-accent font-medium",
+                status._tag !== "Changed" && "text-muted-foreground",
+              )}
+              onClick={() => props.onSelectJourney(journey)}
+            >
+              <span className="min-w-0 flex-1 truncate">{journey.title}</span>
+              {status._tag === "Changed" ? (
+                <Badge variant="warning" size="sm">
+                  {status.steps}
+                </Badge>
+              ) : null}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const folded = (
+    journeys: ReadonlyArray<JourneyDiff>,
+    label: string,
+    group: "same" | "not-compared",
+  ) =>
+    journeys.length === 0 ? null : (
+      <details
+        data-journey-group={group}
+        open={journeys.some((journey) => journey.journeyId === props.journey?.journeyId)}
+      >
+        <summary className="cursor-pointer px-2 py-1 text-3xs text-muted-foreground">
+          {label}
+        </summary>
+        {list(journeys)}
+      </details>
+    );
   return (
     <nav
       aria-label={gt`Journeys`}
       className="flex w-56 shrink-0 flex-col gap-3 overflow-y-auto border-r border-border/60 p-2"
     >
-      <ul className="flex flex-col gap-0.5">
-        {props.journeys.map((journey) => {
-          const selected = journey.journeyId === props.journey?.journeyId;
-          const status = journeyStatus(journey);
-          return (
-            <li key={journey.journeyId}>
-              <button
-                type="button"
-                aria-current={selected ? "true" : undefined}
-                data-affected={journey.affected ? "true" : "false"}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent",
-                  selected && "bg-accent font-medium",
-                  status._tag !== "Changed" && "text-muted-foreground",
-                )}
-                onClick={() => props.onSelectJourney(journey)}
-              >
-                <span className="min-w-0 flex-1 truncate">{journey.title}</span>
-                {status._tag === "Changed" ? (
-                  <Badge variant="warning" size="sm">
-                    {status.steps}
-                  </Badge>
-                ) : status._tag === "NotCompared" ? (
-                  <span className="shrink-0 text-3xs text-muted-foreground">
-                    <T>one side</T>
-                  </span>
-                ) : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {groups.Changed.length === 0 ? (
+        <p className="px-2 text-xs text-muted-foreground">
+          <T>No visible changes</T>
+        </p>
+      ) : (
+        list(groups.Changed)
+      )}
+      {folded(groups.Same, gt`Same (${{ count: groups.Same.length }})`, "same")}
+      {folded(
+        groups.NotCompared,
+        gt`Not compared (${{ count: groups.NotCompared.length }})`,
+        "not-compared",
+      )}
       {props.journey === undefined ? null : (
         <ol aria-label={gt`Steps`} className="flex flex-col border-t border-border/60 pt-2">
           {props.journey.steps.map((step) => {

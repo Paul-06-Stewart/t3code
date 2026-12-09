@@ -54,6 +54,18 @@ describe("VisualDiffPanel", () => {
     await expect.element(screen.getByTestId("visual-appearances")).toBeVisible();
   });
 
+  it("folds journeys with no visible change out of the list", async () => {
+    using _selection = clearSelection();
+    await using screen = await render(
+      <VisualDiffPanel status={readyFixture} resolveBlobUrl={fixtureBlobUrl} />,
+    );
+    const profile = screen.getByRole("button", { name: "Profile" });
+    await expect.element(screen.getByRole("button", { name: /^Invite teammate/ })).toBeVisible();
+    expect(profile.query()).toBeNull();
+    await userEvent.click(screen.getByText("Same (1)"));
+    await expect.element(profile).toBeVisible();
+  });
+
   it("highlights the linked element while a region is hovered", async () => {
     using _selection = clearSelection();
     await using screen = await render(

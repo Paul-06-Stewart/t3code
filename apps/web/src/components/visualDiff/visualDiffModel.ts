@@ -42,6 +42,18 @@ export function orderJourneys(journeys: ReadonlyArray<JourneyDiff>): ReadonlyArr
     .map((entry) => entry.journey);
 }
 
+export type JourneyGroups = Record<JourneyStatus["_tag"], ReadonlyArray<JourneyDiff>>;
+
+export function groupJourneys(journeys: ReadonlyArray<JourneyDiff>): JourneyGroups {
+  const groups: Record<JourneyStatus["_tag"], Array<JourneyDiff>> = {
+    Changed: [],
+    NotCompared: [],
+    Same: [],
+  };
+  for (const journey of orderJourneys(journeys)) groups[journeyStatus(journey)._tag].push(journey);
+  return groups;
+}
+
 export function stepImages(step: StepDiff): StepImages {
   switch (step._tag) {
     case "Unchanged":
