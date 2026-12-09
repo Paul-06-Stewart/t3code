@@ -180,6 +180,7 @@ async function capture(values: Values): Promise<void> {
           "loader/vd-src-loader.cjs",
           "capture/run.ts",
           "capture/collect.ts",
+          "capture/stabilize.ts",
         ].map((f) => NodePath.join(HERE, f)),
         { viewports, schemes, adapter: ADAPTER_VERSION },
       ),

@@ -5,6 +5,7 @@ import { PNG } from "pngjs";
 import type { Browser, BrowserContext, CDPSession, Page } from "playwright-core";
 import { putBlob, type EvidenceStore } from "../bundle/store.ts";
 import { collectInPage } from "./collect.ts";
+import { stabilize } from "./stabilize.ts";
 import { encodeIndex, indexElements, spanKey, type IndexedElement, type Span } from "./elements.ts";
 
 export type Viewport = readonly [number, number];
@@ -61,8 +62,6 @@ interface SurfaceAcc {
   appearances: Map<string, { journeyId: string; stepId: string; eids: string[] }>;
 }
 
-const FREEZE_CSS =
-  "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";
 const PSEUDO_STATES = [
   ["hover", ["hover"]],
   ["focus", ["focus", "focus-visible"]],
@@ -121,9 +120,8 @@ export async function runCapture(
             timeout: 180_000,
           });
           if (resp && resp.status() >= 400 && journey.verdict === "pass") journey.verdict = "fail";
-          await page.addStyleTag({ content: FREEZE_CSS });
-          await page.evaluate(() => document.fonts.ready);
           await page.waitForTimeout(800);
+          await stabilize(page);
 
           let first = true;
           let cdp: CDPSession | null = null;
@@ -131,6 +129,7 @@ export async function runCapture(
             if (scheme === "dark") {
               await page.emulateMedia({ colorScheme: "dark" });
               await page.waitForTimeout(300);
+              await stabilize(page);
             }
             const shot = await page.screenshot({ fullPage: true });
             const raw = await page.evaluate(collectInPage);
