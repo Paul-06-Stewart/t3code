@@ -48,6 +48,7 @@ const MAX_CHAIN = 8;
 const MAX_ENTRIES = 12;
 const HUB_IMPORTERS = 20;
 const TEXT_TIER_DISTANCE = 1;
+const TEXT_SHARE = 0.8;
 const DIRECT_PAGE_DISTANCE = 1;
 const BOUNDARY_STEM =
   /(?:^|[-_.])(?:layout|shell|providers?|loading|template|context|error|not-found)$/i;
@@ -91,6 +92,9 @@ export interface Program {
   /** Exports used by so many modules that a change in them says nothing about any one screen. */
   readonly hubs: ReadonlySet<string>;
 }
+
+const withoutComments = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 
 const hubKey = (file: string, name: string) => `${file}\u0000${name}`;
 
@@ -251,7 +255,8 @@ const propagate = (program: Program, seed: Seed): Reach => {
           (bound.some((local) => mentions(declaration.text, local)) ||
             (namespace !== null &&
               [...exported].some((name) => declaration.text.includes(`${namespace}.${name}`)))) &&
-          (members.length === 0 || members.some((member) => mentions(declaration.text, member))),
+          (members.length === 0 ||
+            members.some((member) => mentions(withoutComments(declaration.text), member))),
       );
       if (direct.length > 0 || passthrough.length > 0) {
         hits.push({ importer, locals: direct.map((d) => d.name), passthrough, sealed: false });
@@ -462,7 +467,9 @@ const pickElements = (
       const name = element.name;
       return (
         name !== null &&
-        literals.some((literal) => name.includes(literal)) &&
+        literals.some(
+          (literal) => name.includes(literal) && literal.length >= name.trim().length * TEXT_SHARE,
+        ) &&
         [element.source, ...element.calls].some(
           (span) =>
             span !== null && (reach.get(span.file)?.distance ?? Infinity) <= TEXT_TIER_DISTANCE,
