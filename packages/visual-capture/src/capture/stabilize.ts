@@ -32,7 +32,8 @@ function freezeInPage(args: { css: string; id: string }): void {
       element.currentTime = 0;
     } catch {}
   }
-  for (const marquee of document.querySelectorAll("marquee")) (marquee as HTMLElement).stop?.();
+  for (const marquee of document.querySelectorAll("marquee"))
+    (marquee as unknown as { stop?: () => void }).stop?.();
   const active = document.activeElement;
   if (active instanceof HTMLElement && active !== document.body) active.blur();
 }

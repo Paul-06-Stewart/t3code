@@ -269,6 +269,35 @@ describe("diffScreens", () => {
     assert.deepStrictEqual(diff.regions, []);
   });
 
+  it("ignores pixels inside volatile rects but still reports changes elsewhere", async () => {
+    const volatileRect = { x: 0, y: 0, w: 40, h: 40 };
+    const base = await solid(80, 80);
+    const noisy = await solid(80, 80, (x, y) =>
+      inRect(x, y, volatileRect) ? [0, 0, 0, 255] : undefined,
+    );
+    assert.isAbove(diffScreens(base, noisy).changedPixels, 0);
+    assert.isTrue(diffScreens(base, noisy, [volatileRect]).identical);
+    const moved = await solid(80, 80, (x, y) =>
+      inRect(x, y, volatileRect) || inRect(x, y, { x: 50, y: 50, w: 10, h: 10 })
+        ? [0, 0, 0, 255]
+        : undefined,
+    );
+    const diff = diffScreens(base, moved, [volatileRect]);
+    assert.strictEqual(diff.changedPixels, 100);
+  });
+
+  it("still reports a one pixel wide color change on an otherwise stable page", async () => {
+    const base = await solid(80, 80, (x, y) =>
+      inRect(x, y, { x: 10, y: 10, w: 30, h: 1 }) ? [20, 20, 20, 255] : undefined,
+    );
+    const head = await solid(80, 80, (x, y) =>
+      inRect(x, y, { x: 10, y: 10, w: 30, h: 1 }) ? [60, 60, 60, 255] : undefined,
+    );
+    const diff = diffScreens(base, head);
+    assert.strictEqual(diff.identical, false);
+    assert.strictEqual(diff.changedPixels, 30);
+  });
+
   it("returns one changed region around a repainted rectangle", async () => {
     const rect = { x: 24, y: 24, w: 20, h: 12 };
     const base = await solid(80, 80);

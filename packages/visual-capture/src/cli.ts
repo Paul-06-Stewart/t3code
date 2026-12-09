@@ -181,6 +181,7 @@ async function capture(values: Values): Promise<void> {
           "capture/run.ts",
           "capture/collect.ts",
           "capture/stabilize.ts",
+          "capture/volatile.ts",
         ].map((f) => NodePath.join(HERE, f)),
         { viewports, schemes, adapter: ADAPTER_VERSION },
       ),

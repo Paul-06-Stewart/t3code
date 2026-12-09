@@ -6,6 +6,7 @@ import type { Browser, BrowserContext, CDPSession, Page } from "playwright-core"
 import { putBlob, type EvidenceStore } from "../bundle/store.ts";
 import { collectInPage } from "./collect.ts";
 import { stabilize } from "./stabilize.ts";
+import { volatileRects, type VolatileRect } from "./volatile.ts";
 import { encodeIndex, indexElements, spanKey, type IndexedElement, type Span } from "./elements.ts";
 
 export type Viewport = readonly [number, number];
@@ -36,6 +37,7 @@ export interface StepOut {
   aria: string | null;
   elements: string;
   fixedRects: Array<{ x: number; y: number; w: number; h: number }>;
+  volatileRects?: VolatileRect[];
   requests: Array<{
     method: string;
     path: string;
@@ -62,6 +64,7 @@ interface SurfaceAcc {
   appearances: Map<string, { journeyId: string; stepId: string; eids: string[] }>;
 }
 
+const STABILITY_GAP_MS = 400;
 const PSEUDO_STATES = [
   ["hover", ["hover"]],
   ["focus", ["focus", "focus-visible"]],
@@ -132,6 +135,9 @@ export async function runCapture(
               await stabilize(page);
             }
             const shot = await page.screenshot({ fullPage: true });
+            await page.waitForTimeout(STABILITY_GAP_MS);
+            const again = await page.screenshot({ fullPage: true });
+            const volatile = pixelHash(shot) === pixelHash(again) ? [] : volatileRects(shot, again);
             const raw = await page.evaluate(collectInPage);
             const elements = indexElements(raw.elements);
             const aria = await page
@@ -155,6 +161,7 @@ export async function runCapture(
               aria,
               elements: putBlob(store, encodeIndex(elements)),
               fixedRects: raw.fixedRects,
+              ...(volatile.length > 0 ? { volatileRects: volatile } : {}),
               requests: first ? await requests() : [],
             });
             first = false;

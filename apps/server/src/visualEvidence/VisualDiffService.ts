@@ -191,9 +191,13 @@ export const make = Effect.gen(function* () {
             reason: "A screenshot could not be decoded.",
           };
     }
-    const diff = yield* Effect.sync(() => diffScreens(baseRead.image, headRead.image));
+    const volatileRects = [...(base.volatileRects ?? []), ...(head.volatileRects ?? [])];
+    const volatile = volatileRects.length > 0 ? { volatile: volatileRects } : {};
+    const diff = yield* Effect.sync(() =>
+      diffScreens(baseRead.image, headRead.image, volatileRects),
+    );
     if (diff.identical) {
-      return { _tag: "Unchanged", stepId: head.stepId, title: head.title, images };
+      return { _tag: "Unchanged", stepId: head.stepId, title: head.title, images, ...volatile };
     }
     return {
       _tag: "Changed",
@@ -201,6 +205,7 @@ export const make = Effect.gen(function* () {
       title: head.title,
       images,
       regions: explainRegions(head.stepId, diff, links),
+      ...volatile,
     };
   });
 
