@@ -304,11 +304,13 @@ const TABS: ReadonlyArray<{ value: PullRequestDetailTab; label: string | Msg }> 
   { value: "guide", label: msg({ context: "pull request tab" })`Guide` },
   { value: "timeline", label: msg({ context: "pull request tab" })`Timeline` },
   { value: "code", label: msg({ context: "pull request tab" })`Code` },
+  { value: "visual", label: msg({ context: "pull request tab" })`Visual` },
 ];
 
 // Defer the diff viewer's worker pool until Code is approached.
 const loadCodeTab = () => import("./PullRequestCodeTab");
 const PullRequestCodeTab = lazy(loadCodeTab);
+const PullRequestVisualTab = lazy(() => import("./PullRequestVisualTab"));
 
 function reportCheckoutCommandError(error: Error) {
   toastManager.add({
@@ -2470,6 +2472,13 @@ export function PullRequestDetailPanel({
                     revealUrl={tab === "code" ? revealUrl : undefined}
                     onRevealSettled={settleReveal}
                   />
+                </Suspense>
+              </div>
+            ) : null}
+            {mountedTabs.has("visual") ? (
+              <div className={cn("absolute inset-0", tab !== "visual" && "invisible")}>
+                <Suspense fallback={null}>
+                  <PullRequestVisualTab environmentId={environmentId} detail={detail} />
                 </Suspense>
               </div>
             ) : null}

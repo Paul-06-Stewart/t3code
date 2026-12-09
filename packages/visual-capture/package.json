@@ -1,0 +1,40 @@
+{
+  "name": "@t3tools/visual-capture",
+  "private": true,
+  "bin": {
+    "t3-evidence": "./src/cli.ts"
+  },
+  "type": "module",
+  "exports": {
+    "./loader": "./src/loader/vd-src-loader.cjs",
+    "./vite-plugin": {
+      "types": "./src/loader/vite-plugin.ts",
+      "import": "./src/loader/vite-plugin.ts"
+    },
+    "./routes": {
+      "types": "./src/routes/resolve.ts",
+      "import": "./src/routes/resolve.ts"
+    },
+    "./wrap/vite": {
+      "types": "./src/wrap/vite.ts",
+      "import": "./src/wrap/vite.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir .",
+    "t3-evidence": "node ./src/cli.ts"
+  },
+  "dependencies": {
+    "@t3tools/contracts": "workspace:*",
+    "effect": "catalog:",
+    "playwright-core": "1.64.1",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pngjs": "6.0.5",
+    "typescript": "6.0.3",
+    "vite-plus": "catalog:"
+  }
+}
