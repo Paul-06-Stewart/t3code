@@ -574,7 +574,7 @@ interface RowAlignment {
   readonly removed: ReadonlyArray<readonly [number, number]>;
 }
 
-const hashRows = (image: PngImage, ignore: ReadonlyArray<VisualRect> = []): Uint32Array => {
+const hashRows = (image: PngImage): Uint32Array => {
   const words = new Uint32Array(
     image.data.buffer,
     image.data.byteOffset,
@@ -585,8 +585,7 @@ const hashRows = (image: PngImage, ignore: ReadonlyArray<VisualRect> = []): Uint
     let hash = 2166136261;
     const offset = y * image.width;
     for (let x = 0; x < image.width; x++) {
-      const masked = ignore.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
-      hash = Math.imul(hash ^ (masked ? 0 : (words[offset + x] ?? 0)), 16777619);
+      hash = Math.imul(hash ^ (words[offset + x] ?? 0), 16777619);
     }
     hashes[y] = hash >>> 0;
   }
@@ -754,20 +753,14 @@ const clusterCells = (
  * Pixel-diffs two screenshots in head coordinates. Equal widths get row alignment first.
  * Changed pixels bin into 24px cells; neighbouring busy cells flood-fill into regions.
  */
-export const diffScreens = (
-  base: PngImage,
-  head: PngImage,
-  ignore: ReadonlyArray<VisualRect> = [],
-): ScreenDiff => {
-  const ignored = (x: number, y: number) =>
-    ignore.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+export const diffScreens = (base: PngImage, head: PngImage): ScreenDiff => {
   const aligned = base.width === head.width;
   const width = aligned ? head.width : Math.max(base.width, head.width);
   const height = aligned ? head.height : Math.max(base.height, head.height);
   const cellsWide = Math.ceil(width / REGION_CELL);
   const cellsHigh = Math.ceil(height / REGION_CELL);
   const counts = new Uint32Array(cellsWide * cellsHigh);
-  const alignment = aligned ? alignRows(hashRows(base, ignore), hashRows(head, ignore)) : null;
+  const alignment = aligned ? alignRows(hashRows(base), hashRows(head)) : null;
   const baseWords = new Uint32Array(
     base.data.buffer,
     base.data.byteOffset,
@@ -792,7 +785,7 @@ export const diffScreens = (
         const bi = baseRow * width + x;
         const hi = y * width + x;
         if (baseWords[bi] === headWords[hi]) continue;
-        if (pixelsDiffer(base.data, bi * 4, head.data, hi * 4) && !ignored(x, y)) {
+        if (pixelsDiffer(base.data, bi * 4, head.data, hi * 4)) {
           counts[cellRow + ((x / REGION_CELL) | 0)]!++;
           changed++;
         }
@@ -812,7 +805,7 @@ export const diffScreens = (
               inHead ? head.data : WHITE,
               inHead ? (y * head.width + x) * 4 : 0,
             );
-      if (differs && !ignored(x, y)) {
+      if (differs) {
         counts[cellRow + ((x / REGION_CELL) | 0)]!++;
         changed++;
       }

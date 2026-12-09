@@ -22,6 +22,7 @@ import {
   encodePng,
   git,
   inRect,
+  type Rgba,
   initRepo,
   makeEvidenceWriter,
 } from "./visualEvidence.testkit.ts";
@@ -310,6 +311,42 @@ describe("VisualDiffService", () => {
           step.regions.map((region) => region.kind),
           ["removed"],
         );
+      }).pipe(Effect.provide(layer)),
+    ),
+  );
+
+  it.effect("reports a change inside a volatile region as Changed", () =>
+    withRepo((repo) =>
+      Effect.gen(function* () {
+        const writer = makeEvidenceWriter(repo.store);
+        const volatileRects = [{ x: 0, y: 0, w: 120, h: 80 }];
+        const capture = (sha: string, color: Rgba) =>
+          writer.putBundle({
+            sha,
+            journeys: [
+              {
+                journeyId: "j1",
+                steps: [
+                  {
+                    ...writer.step({
+                      stepId: "s1",
+                      index: 0,
+                      png: encodePng(120, 80, () => color),
+                      elements: [],
+                    }),
+                    volatileRects,
+                  },
+                ],
+              },
+            ],
+          });
+        capture(repo.base, [255, 255, 255, 255]);
+        capture(repo.head, [0, 0, 0, 255]);
+        const service = yield* VisualDiffService.VisualDiffService;
+        const result = ready(
+          yield* service.get({ cwd: repo.cwd, base: repo.base, head: repo.head }),
+        );
+        assert.strictEqual(result.journeys[0]?.steps[0]?._tag, "Changed");
       }).pipe(Effect.provide(layer)),
     ),
   );

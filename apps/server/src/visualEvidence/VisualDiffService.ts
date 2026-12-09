@@ -203,9 +203,7 @@ export const make = Effect.gen(function* () {
     }
     const volatileRects = [...(base.volatileRects ?? []), ...(head.volatileRects ?? [])];
     const volatile = volatileRects.length > 0 ? { volatile: volatileRects } : {};
-    const diff = yield* Effect.sync(() =>
-      diffScreens(baseRead.image, headRead.image, volatileRects),
-    );
+    const diff = yield* Effect.sync(() => diffScreens(baseRead.image, headRead.image));
     if (diff.identical) {
       return { _tag: "Unchanged", stepId: head.stepId, title: head.title, images, ...volatile };
     }

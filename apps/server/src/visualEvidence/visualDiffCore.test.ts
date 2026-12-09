@@ -269,23 +269,6 @@ describe("diffScreens", () => {
     assert.deepStrictEqual(diff.regions, []);
   });
 
-  it("ignores pixels inside volatile rects but still reports changes elsewhere", async () => {
-    const volatileRect = { x: 0, y: 0, w: 40, h: 40 };
-    const base = await solid(80, 80);
-    const noisy = await solid(80, 80, (x, y) =>
-      inRect(x, y, volatileRect) ? [0, 0, 0, 255] : undefined,
-    );
-    assert.isAbove(diffScreens(base, noisy).changedPixels, 0);
-    assert.isTrue(diffScreens(base, noisy, [volatileRect]).identical);
-    const moved = await solid(80, 80, (x, y) =>
-      inRect(x, y, volatileRect) || inRect(x, y, { x: 50, y: 50, w: 10, h: 10 })
-        ? [0, 0, 0, 255]
-        : undefined,
-    );
-    const diff = diffScreens(base, moved, [volatileRect]);
-    assert.strictEqual(diff.changedPixels, 100);
-  });
-
   it("treats a one level rasterization wobble as no change", async () => {
     const base = await solid(80, 80, () => [151, 189, 235, 255]);
     const head = await solid(80, 80, () => [152, 190, 236, 255]);
